@@ -1,0 +1,21 @@
+{
+  "name": "ochre-spire",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Low-poly rock climbing game for desktop and mobile browsers, built with three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.160.0",
+    "typescript": "^5.4.0",
+    "vite": "^5.2.0"
+  }
+}

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f6d2ae">
+<link rel="icon" href="data:,">
+<title>Ochre Spire — Low-Poly Climbing</title>
+<meta name="claude:search" content="A 3D low-poly rock climbing game built with three.js. The player taps a hand or foot, then taps the rock to place it, climbing a tall orange rock spire with grip fatigue, balance, rope falls and ledges. Flat-shaded scenery with pine trees and mountains, playable on desktop and mobile. Also known as a bouldering or climbing simulator.">
+<meta name="description" content="A low-poly rock climbing game for desktop and mobile browsers. Place each hand and foot yourself and climb the Ochre Spire.">
+</head>
+<body>
+<div id="app"></div>
+<div id="vignette"></div>
+<div id="hud">
+  <div id="topbar">
+    <div class="panel" id="stats">
+      <div class="lbl">HEIGHT</div>
+      <div id="height">0.0<span>m</span></div>
+      <div class="sub"><span id="timer">0:00</span> · <span id="movesTxt">0 moves</span> · <span id="fallsTxt">0 falls</span></div>
+    </div>
+    <div class="btns">
+      <button id="btnCam" title="Recenter camera (R)">◎</button>
+      <button id="btnHelp" title="How to play (H)">?</button>
+      <button id="btnRestart" title="Restart climb">↺</button>
+    </div>
+  </div>
+  <div id="progress">
+    <div id="progTop">⚑</div>
+    <div id="progTrack"><div id="progFill"></div><div class="mark" id="mk1"></div><div class="mark" id="mk2"></div><div id="progDot"></div></div>
+  </div>
+  <div id="hint">Tap a hand or foot to select it</div>
+  <div id="bottom">
+    <div class="panel" id="grips">
+      <div class="grip"><span>L grip</span><div class="bar"><i id="gL"></i></div></div>
+      <div class="grip"><span>R grip</span><div class="bar"><i id="gR"></i></div></div>
+      <button id="btnChalk" title="Chalk up (C)">Chalk up · <b id="chalkN">3</b></button>
+    </div>
+    <div id="limbPad">
+      <button data-l="lh">L HAND<small>1</small></button>
+      <button data-l="rh">R HAND<small>2</small></button>
+      <button data-l="lf">L FOOT<small>3</small></button>
+      <button data-l="rf">R FOOT<small>4</small></button>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
+<div id="fade"></div>
+
+<div id="title" class="overlay">
+  <div class="card">
+    <h1>OCHRE SPIRE</h1>
+    <h2>A low-poly climbing game</h2>
+    <ul>
+      <li><b>Pick a limb</b>: tap a hand or foot on your climber, or use the L/R buttons.</li>
+      <li><b>Place it anywhere</b>: tap the rock where it should go, or drag the limb there. You choose the spot. The marker turns <b style="color:#ff6b5f">red</b> if there's nothing to grip or it's out of reach.</li>
+      <li><b>Read the rock</b>: grab natural features like jugs, edges, crimps, slopers, pockets and pinches. Cracks hide good edges. On slabby rock your feet can smear on bare stone.</li>
+      <li><b>Don't fall</b>: keep at least one hand on the rock unless you're standing on a ledge or the ground.</li>
+      <li><b>Use your feet</b>: feet below your hips take weight off your arms. Overhangs put it back on them.</li>
+      <li><b>Watch your grip</b>: small holds and bad balance pump you out. Shake out, rest on ledges, or chalk up.</li>
+      <li><b>Bolts clip automatically</b>, so the rope catches falls at the last bolt. Top out over the lip at 24 m.</li>
+    </ul>
+    <div class="keys">Keys: 1–4 select limbs · C chalk · R recenter · Esc deselect · drag empty space to look around · scroll or pinch to zoom</div>
+    <button class="big" id="btnStart">Start climbing</button>
+  </div>
+</div>
+
+<div id="win" class="overlay hidden">
+  <div class="card" style="text-align:center">
+    <h1>SUMMIT!</h1>
+    <h2>You topped out on the Ochre Spire</h2>
+    <div class="winstats">
+      <div><b id="wTime">0:00</b><span>TIME</span></div>
+      <div><b id="wMoves">0</b><span>MOVES</span></div>
+      <div><b id="wFalls">0</b><span>FALLS</span></div>
+    </div>
+    <button class="big" id="btnAgain">Climb again</button>
+  </div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
