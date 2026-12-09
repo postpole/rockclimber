@@ -1,5 +1,5 @@
 /**
- * Mouse, touch and keyboard.
+ * Mouse, touch and keyboard shortcuts (arrow-key aiming lives in keyboard.ts).
  * Tap/click a limb to select it, then tap/click the rock to place it (or drag the limb there).
  * Drag empty space to look around, scroll or pinch to zoom.
  */
@@ -11,7 +11,7 @@ import { env } from '../world/environment';
 import { holdMeshes, ledgeMeshes, nearestOf } from '../world/holds';
 import { surfNormal } from '../world/terrain';
 import { limbs, LIMB_IDS } from '../climber/body';
-import { game, preview } from '../game/state';
+import { game, preview, kbAim } from '../game/state';
 import { select, evaluatePlacement, tryMove, chalkUp, resetGame } from '../game/rules';
 import { cam, recenterCamera } from './camera';
 import { $, toast } from '../ui/hud';
@@ -58,10 +58,10 @@ export function rockHit(x: number, y: number): RockHit | null {
 }
 
 const _n = new THREE.Vector3();
-function showPreview(hit: RockHit, ev: Placement, flash = 0) {
+export function showPreview(hit: RockHit, ev: Placement, flash = 0) {
   preview.ok = ev.ok; preview.why = ev.why || '';
-  if (ev.ok) preview.point.copy(ev.at!);
-  else preview.point.copy(hit.point).addScaledVector(surfNormal(hit.point.x, hit.point.y, _n), 0.03);
+  // Always exactly where the player points: never jump to the hold, so the marker doesn't give holds away.
+  preview.point.copy(hit.point).addScaledVector(surfNormal(hit.point.x, hit.point.y, _n), 0.03);
   if (flash) preview.flash = flash;
 }
 
@@ -82,6 +82,7 @@ function handleTap(x: number, y: number) {
 /** Live preview under the mouse (or under your finger while dragging a limb). Call once per frame. */
 export function updatePreview() {
   preview.live = false;
+  if (kbAim.active) return; // arrow-key aiming owns the marker (see keyboard.ts)
   if (hover && game.state === 'climb' && game.selected && !(down && !down.dragging)) {
     const hit = rockHit(hover.x, hover.y);
     if (hit) { showPreview(hit, evaluatePlacement(game.selected, hit)); preview.live = true; }
@@ -103,7 +104,7 @@ export function setupInput() {
   });
   canvas.addEventListener('pointerleave', () => { if (!pointers.size) hover = null; });
   canvas.addEventListener('pointermove', e => {
-    if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY }; return; }
+    if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') { hover = { x: e.clientX, y: e.clientY }; kbAim.active = false; } return; }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -114,7 +115,7 @@ export function setupInput() {
     const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) down.moved = true;
     if (down.limb && down.moved && !down.dragging) { down.dragging = true; if (game.selected !== down.limb) select(down.limb); }
-    if (down.dragging) hover = { x: e.clientX, y: e.clientY };
+    if (down.dragging) { hover = { x: e.clientX, y: e.clientY }; kbAim.active = false; }
     if (!down.limb && down.moved && game.state !== 'title') { // look around
       cam.yaw = clamp(cam.yaw - dx * 0.005, -1.1, 1.1);
       cam.look = clamp(cam.look + dy * 0.012, -6, 9);

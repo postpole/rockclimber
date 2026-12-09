@@ -21,3 +21,15 @@ export const GRIP = {
 
 /** How long (s) the fall plays before respawning. */
 export const FALL_TIME = 2.5;
+
+/** Keyboard limb control: arrow keys move the selected hand/foot. Speeds in m/s, rates in 1/s. */
+export const KEYAIM = {
+  speed: 1.3,        // limb speed with arrows held
+  fineSpeed: 0.35,   // with Shift held (precise aiming)
+  accel: 14,         // how fast the limb gets up to speed
+  decel: 10,         // how fast it glides to a stop when keys are released
+  handLift: 0.08,    // how far a moving hand floats off the rock (m)
+  footLift: 0.08,    // same for a foot
+  follow: 20,        // how tightly the drawn hand/foot follows the keys
+  lookSpeed: 1.2,    // camera look-around speed when no limb is selected (rad/s yaw)
+};

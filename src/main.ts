@@ -12,7 +12,7 @@ import { buildBolts, buildBelayer, updateRope, bolts } from './world/bolts';
 import { surf, clearOfRock } from './world/terrain';
 import { limbs, body, pose, LIMB_IDS, buildClimbPose, currentContacts, contactPos } from './climber/body';
 import { buildClimberModel, renderPose, harnessPt } from './climber/model';
-import { game, preview } from './game/state';
+import { game, preview, kbAim } from './game/state';
 import { updateClimb, resetGame, select, tryMove, evaluatePlacement, chalkUp, standOn, findStanceNear, setStance } from './game/rules';
 import { updateFall, startFall } from './game/fall';
 import { updateTopout } from './game/topout';
@@ -21,6 +21,7 @@ import { initHUD, updateHUD } from './ui/hud';
 import { buildMarkers, updateMarkers } from './ui/markers';
 import { cam, updateCamera } from './input/camera';
 import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
+import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
 
 buildEnvironment();
 generateHolds();
@@ -30,6 +31,7 @@ buildClimberModel();
 buildMarkers();
 initHUD();
 setupInput();
+setupKeyboardAim();
 resetGame();
 buildClimbPose(body.P, currentContacts());
 
@@ -58,6 +60,7 @@ function frame() {
   updateRope(harnessPt.clone());
   updateCamera(dt, t);
   updatePreview();
+  updateKeyboardAim(dt);
   updateMarkers(dt, t);
   updatePuffs(dt);
   updateEnvironment(dt, t);
@@ -70,6 +73,6 @@ frame();
 
 // Debug/test hook (used by automated play-tests). Safe to remove for release.
 (window as any).__game = {
-  camera, game, limbs, holds, body, pose, bolts, cam,
+  camera, game, kbAim, preview, limbs, holds, body, pose, bolts, cam,
   select, tryMove, evaluatePlacement, rockHit, placeAt, chalkUp, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
 };

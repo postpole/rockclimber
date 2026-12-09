@@ -4,13 +4,13 @@
  */
 import * as THREE from 'three';
 import { V, clamp, lerp, ease } from '../core/math';
-import { GRIP } from '../config';
+import { GRIP, KEYAIM } from '../config';
 import { overhang, bodyZ, clearOfRock } from '../world/terrain';
 import { holds, FLAT_TYPES, HOLD_TYPES, makeSmear, nearestHold, addChalkMark, clearChalkMarks } from '../world/holds';
 import { bolts, setClipped } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats } from './state';
+import { game, preview, resetStats, kbAim } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { chalkPuff } from '../fx/chalk';
@@ -240,6 +240,9 @@ export function updateClimb(dt: number, t: number) {
   if (game.state !== 'climb') return;
 
   const c = currentContacts();
+  // A limb being moved with the arrow keys: the body leans to follow it (its hold still counts for physics until placed).
+  const aim = kbAim.active && kbAim.limb && !limbs[kbAim.limb].anim ? kbAim.limb : null;
+  if (aim) c[aim] = kbAim.p;
   body.target.copy(solveBody(c, body.P).P);
   body.P.lerp(body.target, 1 - Math.exp(-dt * 7));
   body.P.z = bodyZ(body.P.x, body.P.y);
@@ -250,7 +253,10 @@ export function updateClimb(dt: number, t: number) {
 
   for (const id of LIMB_IDS) {
     const l = limbs[id];
-    if (l.anim) {
+    if (id === aim) {
+      l.eff.lerp(kbAim.p, 1 - Math.exp(-dt * KEYAIM.follow));
+      clearOfRock(l.eff, 0.05);
+    } else if (l.anim) {
       const e = ease(Math.min(l.anim.t, 1));
       l.eff.lerpVectors(l.anim.from, l.anim.toPos, e);
       l.eff.z += Math.sin(Math.PI * e) * 0.2; l.eff.y += Math.sin(Math.PI * e) * 0.05; // arc away from the rock
