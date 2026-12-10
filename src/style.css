@@ -6,8 +6,18 @@
   .panel{background:var(--panel);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);border-radius:14px}
   #hud{position:fixed;inset:0;pointer-events:none;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
   #hud button{pointer-events:auto}
+  #hud{transition:opacity .5s}
   #topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
   #stats{padding:8px 14px 9px}
+  .leftcol{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+  #timerBox{padding:6px 14px 8px;min-width:118px}
+  #timerBox .lbl{font-size:11px;letter-spacing:.18em;opacity:.7}
+  #timer{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.02em;line-height:1.1}
+  /* summit: let the scene (and the camera orbit) show through, card near the top */
+  .overlay.celebrate{background:linear-gradient(rgba(20,10,8,.15),rgba(20,10,8,0) 45%);align-items:flex-start;padding-top:max(18px,env(safe-area-inset-top))}
+  .overlay.celebrate .card{position:relative;z-index:1;max-width:440px;background:rgba(24,20,24,.7);animation:pop .5s cubic-bezier(.2,1.4,.4,1) both}
+  #confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+  @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
   #stats .lbl{font-size:11px;letter-spacing:.18em;opacity:.7}
   #height{font-size:30px;font-weight:700;line-height:1.05}
   #height span{font-size:15px;opacity:.7;margin-left:2px}
@@ -21,13 +31,22 @@
   #progTrack .mark{position:absolute;left:-5px;width:18px;height:2px;background:#fff;opacity:.75}
   #progDot{position:absolute;left:50%;width:16px;height:16px;margin:0 0 -8px -8px;border-radius:50%;background:#1d1f24;border:2px solid #fff;bottom:0}
   #bottom{position:fixed;left:0;right:0;bottom:0;padding:0 max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
-  #grips{padding:10px 12px;min-width:170px}
+  #grips{padding:10px 12px;width:300px}
   .grip{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:7px}
   .grip span{width:42px;opacity:.85}
   .bar{flex:1;height:9px;border-radius:5px;background:rgba(255,255,255,.15);overflow:hidden}
   .bar i{display:block;height:100%;width:100%;background:var(--ok);border-radius:5px;transition:background .3s}
   #btnChalk{pointer-events:auto;width:100%;margin-top:2px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);font-size:13px;letter-spacing:.04em}
   #btnChalk:disabled{opacity:.4}
+  .row2{display:flex;gap:6px;margin-top:6px}
+  #btnClip{--fill:100%;flex:1;min-height:44px;padding:8px 4px;border-radius:10px;border:1px solid rgba(255,255,255,.25);font-size:13px;white-space:nowrap;letter-spacing:.04em;background:linear-gradient(90deg,rgba(91,227,154,.38) var(--fill),rgba(255,255,255,.08) var(--fill))}
+  #btnClip.loading{background:linear-gradient(90deg,rgba(255,255,255,.28) var(--fill),rgba(255,255,255,.06) var(--fill))}
+  #btnClip:disabled:not(.loading){opacity:.4}
+  #btnLetGo{flex:1;min-height:44px;padding:8px 6px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);font-size:13px;letter-spacing:.04em}
+  #btnLetGo:disabled{opacity:.4}
+  /* keyboard shortcut badge on HUD buttons (hidden on touch-only devices) */
+  #grips button kbd{display:inline-block;margin-left:7px;min-width:18px;padding:1px 5px;border-radius:5px;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.25);font:700 11px/16px system-ui,sans-serif;vertical-align:1px}
+  @media (hover:none) and (pointer:coarse){ #grips button kbd{display:none} }
   #limbPad{display:grid;grid-template-columns:repeat(2,64px);gap:8px}
   #limbPad button{height:50px;border-radius:14px;background:var(--panel);border:2px solid rgba(255,255,255,.18);font-size:12px;font-weight:700;letter-spacing:.03em;line-height:1.1}
   #limbPad button small{display:block;font-weight:400;opacity:.7;font-size:10px}
@@ -35,8 +54,9 @@
   #limbPad button.busy{opacity:.45}
   #hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 128px);max-width:min(92vw,560px);text-align:center;font-size:14px;padding:7px 14px;border-radius:999px;background:var(--panel);transition:opacity .25s}
   #hint.warn{background:rgba(160,30,24,.8)}
-  #toast{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%) scale(.9);font-size:clamp(18px,4vw,28px);font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.45);opacity:0;transition:opacity .25s,transform .25s;white-space:nowrap;text-align:center}
-  #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  /* low on screen, just above the hint, so it never covers the rock you're aiming at */
+  #toast{position:fixed;left:50%;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 192px);transform:translateX(-50%) scale(.9);font-size:clamp(16px,3.2vw,22px);font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.6);opacity:0;transition:opacity .25s,transform .25s;white-space:nowrap;text-align:center;pointer-events:none}
+  #toast.show{opacity:1;transform:translateX(-50%) scale(1)}
   #toast.bad{color:#ffd2cc}
   #toast.good{color:#d8ffe6}
   #vignette{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 160px 40px rgba(200,20,10,.55);opacity:0;transition:opacity .3s}
@@ -56,4 +76,6 @@
   .winstats{display:flex;justify-content:space-around;margin:10px 0 18px;text-align:center}
   .winstats b{display:block;font-size:26px;color:#fff}
   .winstats span{font-size:12px;opacity:.7;letter-spacing:.1em}
-  @media (max-width:600px){ #height{font-size:24px} #grips{min-width:140px;padding:8px 10px} #limbPad{grid-template-columns:repeat(2,58px)} #limbPad button{height:46px} #hint{font-size:12.5px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 118px)} }
+  /* medium windows: the centred hint would overlap the bottom-left panel, so lift it (and the toast) above it */
+  @media (max-width:1100px) and (min-width:601px){ #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)} #toast{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 222px)} }
+  @media (max-width:600px){ #height{font-size:24px} #timer{font-size:20px} #timerBox{min-width:100px;padding:5px 10px 6px} #grips{width:auto;flex:1;max-width:300px;padding:8px 10px} #limbPad{grid-template-columns:repeat(2,58px)} #limbPad button{height:46px} #hint{font-size:12.5px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 160px)} #toast{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 236px)} }

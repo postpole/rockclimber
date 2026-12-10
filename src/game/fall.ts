@@ -8,6 +8,7 @@ import { limbs, body, LIMB_IDS, pose, POSE_KEYS } from '../climber/body';
 import type { PoseKey } from '../climber/body';
 import { game } from './state';
 import { select, findStanceNear, standOn } from './rules';
+import { routeStart } from '../world/route';
 import { toast, setFade } from '../ui/hud';
 import type { Bolt } from '../types';
 
@@ -92,7 +93,7 @@ function respawn() {
   const b = fall.rag && fall.rag.bolt;
   if (b) ok = findStanceNear(b.y - 0.45, b.x);
   if (!ok && game.checkpoint != null) { standOn('ledge', game.checkpoint); ok = true; }
-  if (!ok) standOn('ground');
+  if (!ok) standOn('ground', undefined, routeStart.x);
   const limitY = b && ok ? b.y + 0.01 : body.P.y + 0.15;
   for (const bb of bolts) if (bb.clipped && bb.y > limitY) setClipped(bb, false);
   fall.rag = null;

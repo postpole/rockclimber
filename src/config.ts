@@ -2,6 +2,38 @@
 
 /** Height of the summit lip. */
 export const SUMMIT = 24.6;
+/**
+ * Route generation (seeded: the same settings always give the same route). See world/route.ts.
+ * Pick a preset with ?level=easy|normal|hard and a seed with ?seed=123 in the URL.
+ */
+export interface RouteConfig {
+  seed: number;
+  /** 0..1: harder hold mix, bigger moves, fewer feet. */
+  difficulty: number;
+  /** Vertical distance between consecutive spine hand holds (m). */
+  spineStep: [number, number];
+  /** 0..1: chance a spine hand move gets no foot hold of its own. */
+  footSparsity: number;
+  /** Chance a high spine hold is a shared "crux" horn. */
+  cruxFreq: number;
+  /** Multiplier on the number of distractor holds. */
+  distractorDensity: number;
+  /** Height between rest clusters (bar + rail), in m. */
+  restSpacing: number;
+}
+export const ROUTE_PRESETS: Record<'easy' | 'normal' | 'hard', Omit<RouteConfig, 'seed'>> = {
+  easy: { difficulty: 0.25, spineStep: [0.32, 0.5], footSparsity: 0.15, cruxFreq: 0.03, distractorDensity: 0.75, restSpacing: 2.0 },
+  normal: { difficulty: 0.5, spineStep: [0.35, 0.58], footSparsity: 0.35, cruxFreq: 0.06, distractorDensity: 1.0, restSpacing: 2.6 },
+  hard: { difficulty: 0.85, spineStep: [0.42, 0.65], footSparsity: 0.55, cruxFreq: 0.12, distractorDensity: 1.35, restSpacing: 3.4 },
+};
+function routeFromUrl(): RouteConfig {
+  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+  const lv = (q?.get('level') || 'normal') as keyof typeof ROUTE_PRESETS;
+  const seed = parseInt(q?.get('seed') || '', 10);
+  return { seed: Number.isFinite(seed) ? seed : 777, ...(ROUTE_PRESETS[lv] || ROUTE_PRESETS.normal) };
+}
+export const ROUTE: RouteConfig = routeFromUrl();
+
 /** Rest ledges (also checkpoints). */
 export const LEDGES = [8, 16];
 
@@ -13,10 +45,34 @@ export const LEG = CL.TH + CL.SH;
 /** Grip fatigue tuning. */
 export const GRIP = {
   drain: 9,          // grip lost per second at full load on a 1.0 hold
-  restRegen: 4,      // regen per second for a lightly loaded hand
+  restRegen: 5,      // regen per second for a hand on a hold doing no work (fades out as the hold gets harder)
+  restBelow: 2.5,    // a hand only recovers on a hold while its drain is below this (per second): easy holds, good feet
   freeRegen: 12,     // regen per second for a free (shaking-out) hand
   chalkBoost: 35,    // grip restored by chalking up
   chalkUses: 3,      // chalk uses per checkpoint
+};
+
+/** Manual bolt clipping. */
+export const CLIP = {
+  reach: 0.95,     // a bolt can be clipped when it is within this distance (m) of a shoulder (arm + quickdraw)
+  cooldown: 5,     // seconds the rope needs after a clip before you can clip again
+};
+
+/** Walking along the ground or a ledge with ← →. */
+export const WALK = {
+  speed: 0.9,      // m/s
+  stepTime: 0.22,  // seconds per foot step
+  stance: 0.14,    // half the distance between the feet (m)
+};
+
+/** The automatic pull-up onto a ledge once both hands hold it. */
+export const MANTLE = { dur: 2.0 };
+
+/** Summit celebration: the camera circles the climber. */
+export const CELEBRATE = {
+  orbitTime: 14,   // seconds per full turn
+  dist: 4.2,       // camera distance from the climber (m)
+  height: 1.0,     // camera height above the climber's hips (m)
 };
 
 /** How long (s) the fall plays before respawning. */

@@ -1,30 +1,41 @@
 /**
- * Holds are natural rock features (jugs, edges, crimps, slopers, pockets, pinches),
- * plus invisible "flat" holds for ledges, the ground and the summit lip.
- * Each hold knows exactly where a hand (grip) and a foot (step) go on it.
+ * Holds are natural rock features. Each shape has one "use" (which limbs it takes), so the rock can be read:
+ *   chunky jugs & edges: hand or foot (either) · long bars: both hands (match-hands) · sharp crimps, pinches,
+ *   slopers & pockets: hands only · flat wide chips: feet only · low rails: both feet (match-feet) · big horns: anything (shared).
+ * Plus invisible "flat" holds for ledges (shared), the ground (match-feet) and the summit lip (match-hands).
+ * Each hold knows exactly where a hand (grip) and a foot (step) go on it. The route itself is built in world/route.ts.
  */
 import * as THREE from 'three';
-import { V, mulberry32, hash3 } from '../core/math';
-import { SUMMIT, LEDGES } from '../config';
+import { V, mulberry32 } from '../core/math';
 import { scene } from '../render/stage';
 import { jitterGeo, faceColors, vcMat, flat, faceRockColor, RC } from '../render/materials';
-import { CRACKS, crackX, surf, surfNormal, lipFrontZ } from './terrain';
-import type { Hold, HoldType } from '../types';
+import { surf, surfNormal } from './terrain';
+import type { Hold, HoldType, HoldUse } from '../types';
 
 /** How hard each hold is to hold (higher = drains grip faster) and how well it takes a foot (0..1). */
 export const HOLD_TYPES: Record<HoldType, { hand: number; foot: number }> = {
   jug: { hand: 0.55, foot: 0.95 },
   edge: { hand: 1.0, foot: 0.75 },
+  bar: { hand: 0.5, foot: 0.9 },
   crimp: { hand: 1.7, foot: 0.55 },
   sloper: { hand: 1.25, foot: 0.45 },
   pocket: { hand: 1.15, foot: 0.45 },
   pinch: { hand: 1.05, foot: 0.6 },
+  chip: { hand: 9, foot: 0.75 },
+  rail: { hand: 9, foot: 1.0 },
+  horn: { hand: 0.75, foot: 0.9 },
   ledge: { hand: 0.3, foot: 1.0 },
   ground: { hand: 9, foot: 1.0 },
   top: { hand: 0.3, foot: 1.0 },
-  smear: { hand: 9, foot: 0.35 },
+};
+/** The one use of each shape. */
+export const USE_OF: Record<HoldType, HoldUse> = {
+  jug: 'either', edge: 'either', bar: 'match-hands', crimp: 'hand', sloper: 'hand', pocket: 'hand', pinch: 'hand',
+  chip: 'foot', rail: 'match-feet', horn: 'shared', ledge: 'shared', ground: 'match-feet', top: 'match-hands',
 };
 export const FLAT_TYPES = new Set<HoldType>(['ledge', 'ground', 'top']);
+export const handsCan = (h: Hold) => h.use !== 'foot' && h.use !== 'match-feet';
+export const feetCan = (h: Hold) => h.use !== 'hand' && h.use !== 'match-hands';
 
 export const holds: Hold[] = [];
 export const holdMeshes: THREE.Mesh[] = [];
@@ -36,10 +47,10 @@ const _hb = new THREE.Matrix4();
 
 export function addHold(x: number, y: number, type: HoldType, zOverride?: number): Hold {
   const z = zOverride ?? surf(x, y);
-  const id = holds.length;
+  const id = holds.length, use = USE_OF[type];
   if (FLAT_TYPES.has(type)) {
     const h: Hold = {
-      id, type, x, y, z, pos: V(x, y, z), n: V(0, 0, 1), up: V(0, 1, 0), side: V(1, 0, 0),
+      id, type, use, halfLen: 0, x, y, z, pos: V(x, y, z), n: V(0, 0, 1), up: V(0, 1, 0), side: V(1, 0, 0),
       grip: V(x, y + 0.045, z), step: V(x, y + 0.02, z),
     };
     holds.push(h);
@@ -47,7 +58,7 @@ export function addHold(x: number, y: number, type: HoldType, zOverride?: number
   }
   const n = surfNormal(x, y), up = V(0, 1, 0).addScaledVector(n, -n.y).normalize(), side = V().crossVectors(up, n).normalize();
   const r = mulberry32(5000 + id * 7), k = 0.85 + r() * 0.35;
-  let g: THREE.BufferGeometry, off: number, grip: number[], step: number[], chalk: number[];
+  let g: THREE.BufferGeometry, off: number, grip: number[], step: number[], chalk: number[], halfLen = 0;
   if (type === 'sloper') {
     const ry = 0.12 * k, rz = 0.072 * k;
     g = new THREE.IcosahedronGeometry(0.16 * k, 1); g.scale(1.35, 0.75, 0.45);
@@ -55,8 +66,37 @@ export function addHold(x: number, y: number, type: HoldType, zOverride?: number
   } else if (type === 'pocket') {
     g = new THREE.CylinderGeometry(0.075 * k, 0.05 * k, 0.06, 8); g.rotateX(Math.PI / 2);
     off = -0.02; grip = [0, 0, 0.065]; step = [0, -0.01, 0.06]; chalk = [0, 0.07 * k, 0.012];
+  } else if (type === 'bar') {
+    // match-hands: a long horizontal bar of rock, room for both hands
+    const L = 0.42 + r() * 0.08, rad = 0.05;
+    g = new THREE.CylinderGeometry(rad, rad * 1.1, L, 6, 2); g.rotateZ(Math.PI / 2); g.scale(1, 1, 1.25);
+    jitterGeo(g, 0.012, 300 + id);
+    halfLen = L / 2 - 0.06; off = rad * 0.7;
+    grip = [0, rad + 0.047, rad * 0.3]; step = [0, rad + 0.02, rad * 0.4]; chalk = [0, rad, 0];
+  } else if (type === 'chip' || type === 'rail') {
+    // feet only: flat, wide and thin. Chips are small plates, rails are long low strips (both feet).
+    const w = type === 'rail' ? 0.5 + r() * 0.08 : 0.2 * k, d = type === 'rail' ? 0.13 : 0.12;
+    g = new THREE.CylinderGeometry(0.5, 0.56, 1, type === 'rail' ? 8 : 6, 1); g.scale(w, 0.032, d * 1.4);
+    jitterGeo(g, 0.008, 300 + id);
+    if (type === 'rail') halfLen = w / 2 - 0.08;
+    off = d * 0.25; grip = [0, 0.016 + 0.047, d * 0.2]; step = [0, 0.016 + 0.02, d * 0.25]; chalk = [0, 0.016, 0];
+  } else if (type === 'crimp' || type === 'pinch') {
+    // hands only: sharp, angular flakes
+    const [w, hh, d] = type === 'crimp' ? [0.17 * k, 0.045, 0.075] : [0.08, 0.22 * k, 0.11];
+    g = new THREE.OctahedronGeometry(0.5, 0); g.scale(w, hh, d);
+    g.rotateY(r() * 0.5 - 0.25);
+    off = d * 0.2;
+    if (type === 'pinch') { grip = [0, 0, d / 2 + 0.045]; step = [0, hh / 2 + 0.02, 0]; }
+    else { grip = [0, hh / 2 + 0.047, d * 0.15]; step = [0, hh / 2 + 0.02, d * 0.2]; }
+    chalk = [0, hh / 2, d * 0.05];
+  } else if (type === 'horn') {
+    // shared crux: a big horn sticking up and out, room for a hand and a foot
+    g = new THREE.ConeGeometry(0.1 * k, 0.24 * k, 5, 1); g.rotateX(-0.55); g.translate(0, 0.04, 0.05);
+    jitterGeo(g, 0.015, 300 + id);
+    off = 0.04; grip = [0, 0.15 * k + 0.04, 0.08]; step = [0, 0.15 * k + 0.02, 0.06]; chalk = [0, 0.15 * k, 0.06];
   } else {
-    const dims: Record<string, number[]> = { jug: [0.27 * k, 0.12 * k, 0.2 * k], edge: [0.24 * k, 0.06, 0.11], crimp: [0.16 * k, 0.035, 0.065], pinch: [0.075, 0.22 * k, 0.11] };
+    // either: chunky jugs and edges
+    const dims: Record<string, number[]> = { jug: [0.27 * k, 0.12 * k, 0.2 * k], edge: [0.24 * k, 0.06, 0.11] };
     const [w, hh, d] = dims[type];
     g = new THREE.DodecahedronGeometry(0.5, 0); g.scale(w, hh, d);
     g.rotateY(r() * 0.6 - 0.3);
@@ -64,8 +104,7 @@ export function addHold(x: number, y: number, type: HoldType, zOverride?: number
     for (let i = 0; i < p.count; i++) if (p.getY(i) < 0 && p.getZ(i) > 0) p.setZ(i, p.getZ(i) * 0.3); // flake: underside slopes back into the wall
     jitterGeo(g, Math.min(0.025, hh * 0.4), 300 + id);
     off = d * 0.15;
-    if (type === 'pinch') { grip = [0, 0, d / 2 + 0.045]; step = [0, hh / 2 + 0.02, 0]; }
-    else { grip = [0, hh / 2 + 0.047, d * 0.12]; step = [0, hh / 2 + 0.02, d * 0.2]; }
+    grip = [0, hh / 2 + 0.047, d * 0.12]; step = [0, hh / 2 + 0.02, d * 0.2];
     chalk = [0, hh / 2 + 0.004, d * 0.05];
   }
   if (type !== 'pocket') {
@@ -82,68 +121,25 @@ export function addHold(x: number, y: number, type: HoldType, zOverride?: number
   m.position.copy(base);
   m.castShadow = type !== 'pocket'; m.receiveShadow = true;
   const toWorld = (a: number[]) => base.clone().addScaledVector(side, a[0]).addScaledVector(up, a[1]).addScaledVector(n, a[2]);
-  const h: Hold = { id, type, x, y, z, pos, n, up, side, grip: toWorld(grip), step: toWorld(step), chalkAt: toWorld(chalk), mesh: m };
+  const h: Hold = { id, type, use, halfLen, x, y, z, pos, n, up, side, grip: toWorld(grip), step: toWorld(step), chalkAt: toWorld(chalk), mesh: m };
   m.userData.hold = h;
   scene.add(m); holdMeshes.push(m);
   holds.push(h);
   return h;
 }
 
-/** Build the route. Seeded, so the same rock every time. */
-export function generateHolds() {
-  const r = mulberry32(777);
-  const near = (x: number, y: number, dmin: number) => holds.some(h => Math.hypot(h.x - x, h.y - y) < dmin);
-  // edges along the cracks
-  for (const c of CRACKS) for (let y = c.y0 + 0.2; y < c.y1; y += 0.45 + r() * 0.25) {
-    if (LEDGES.some(L => Math.abs(y - L) < 0.3)) continue;
-    const x = crackX(c, y) + (r() < 0.5 ? -1 : 1) * (0.11 + r() * 0.05);
-    if (Math.abs(x) > 2.8 || near(x, y, 0.22)) continue;
-    addHold(x, y, r() < 0.4 ? 'jug' : 'edge');
-  }
-  // scattered features, harder higher up, bigger holds on the steep section
-  for (let y = 0.35; y < SUMMIT - 0.35; y += 0.29 + r() * 0.12) {
-    if (LEDGES.some(L => Math.abs(y - L) < 0.28)) continue;
-    const d = y / SUMMIT, steep = y > 10.2 && y < 14.8;
-    for (let x = -2.45; x <= 2.46; x += 0.55) {
-      if (r() > 0.56) continue;
-      const hx = x + (r() - 0.5) * 0.36, hy = y + (r() - 0.5) * 0.14;
-      if (near(hx, hy, 0.24)) continue;
-      const t = r();
-      const P: [HoldType, number][] = [['jug', 0.3 - 0.14 * d + (steep ? 0.2 : 0)], ['edge', 0.22], ['crimp', 0.08 + 0.14 * d], ['sloper', 0.14], ['pocket', 0.06], ['pinch', 1]];
-      let acc = 0, type: HoldType = 'pinch';
-      for (const [kk, p] of P) { acc += p; if (t < acc) { type = kk; break; } }
-      addHold(hx, hy, type);
-    }
-  }
-  // ledges (checkpoints): rough shelves of rock you can stand on
-  for (const L of LEDGES) {
-    for (let x = -2.8; x <= 2.81; x += 0.62) {
-      let g: THREE.BufferGeometry = new THREE.BoxGeometry(0.78, 0.2, 0.5, 2, 1, 2);
-      jitterGeo(g, 0.06, 90 + x * 10 + L);
-      g = faceColors(g, (cen, c, _i, nn) => { faceRockColor(cen.x * 2 + x, cen.y + L, cen.z, nn.x, nn.y, nn.z, c, false); if (nn.y > 0.5) c.lerp(RC.dust, 0.3); });
-      const m = new THREE.Mesh(g, vcMat());
-      let zb = -99;
-      for (const dx of [-0.39, 0, 0.39]) for (const dy of [-0.1, 0, 0.1]) zb = Math.max(zb, surf(x + dx, L + dy));
-      m.position.set(x, L - 0.02, zb + 0.1);
-      m.rotation.set(0, 0, (hash3(x, L, 0, 4) - 0.5) * 0.06);
-      m.castShadow = true; m.receiveShadow = true;
-      m.userData.ledgeY = L + 0.08;
-      scene.add(m); ledgeMeshes.push(m);
-    }
-    for (let x = -2.7; x <= 2.71; x += 0.25) {
-      let zb = -99;
-      for (const dx of [-0.15, 0, 0.15]) for (const dy of [0, 0.15, 0.3]) zb = Math.max(zb, surf(x + dx, L + dy));
-      addHold(x, L + 0.08, 'ledge', zb + 0.17);
-    }
-  }
-  for (let x = -3; x <= 3.01; x += 0.25) addHold(x, 0.02, 'ground', surf(x, 0) + 0.32);
-  for (let x = -2.7; x <= 2.71; x += 0.3) addHold(x, SUMMIT + 0.1, 'top', lipFrontZ(x) - 0.12);
+/** Undo the most recent addHold() (route validation tries helper spots). */
+export function removeLastHold() {
+  const h = holds.pop();
+  if (h?.mesh) { scene.remove(h.mesh); holdMeshes.pop(); h.mesh.geometry.dispose(); }
 }
 
-/** A temporary "hold" for a foot smeared on bare rock. */
-export function makeSmear(p: THREE.Vector3): Hold {
-  const x = p.x, y = p.y, z = surf(x, y);
-  return { type: 'smear', id: -1, x, y, z, pos: V(x, y, z), n: surfNormal(x, y), up: V(0, 1, 0), side: V(1, 0, 0), grip: V(x, y, z), step: V(x, y + 0.02, z) };
+/** Distance from p to a hold (to the closest point along its length for bars and rails). */
+const _hp = new THREE.Vector3();
+export function holdDist(h: Hold, p: THREE.Vector3) {
+  if (!h.halfLen) return h.pos.distanceTo(p);
+  const t = Math.max(-h.halfLen, Math.min(h.halfLen, _hp.subVectors(p, h.pos).dot(h.side)));
+  return _hp.copy(h.pos).addScaledVector(h.side, t).distanceTo(p);
 }
 
 export function nearestHold(type: HoldType, x: number, y?: number | null) {

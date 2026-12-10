@@ -94,7 +94,8 @@ export function solveBody(contacts: Contacts, start: THREE.Vector3) {
 export function contactPos(h: Hold, id: LimbId) {
   const l = limbs[id];
   const p = (l.hand ? h.grip : h.step).clone();
-  if (h.mesh) p.addScaledVector(h.side, l.side * (l.hand ? 0.03 : 0.025));
+  // left limb on the left of the hold, right on the right; long bars/rails leave room for both
+  if (h.mesh) p.addScaledVector(h.side, l.side * (h.halfLen ? Math.min(h.halfLen, 0.1) : l.hand ? 0.03 : 0.025));
   if (!FLAT_TYPES.has(h.type)) clearOfRock(p, l.hand ? 0.05 : 0.056);
   return p;
 }

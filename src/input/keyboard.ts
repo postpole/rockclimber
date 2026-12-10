@@ -1,7 +1,8 @@
 /**
- * Keyboard limb control. Select a limb with 1–4, then move that hand/foot with the arrow keys.
+ * Keyboard limb control. Select a limb (Q/E hands, A/D feet), then move that hand/foot with the arrow keys.
  * Keys combine: Up+Left moves diagonally, Shift moves slowly for precise placement.
- * Enter or Space grabs/stands on what the limb is over; Esc puts it back. With no limb selected, the arrows look around.
+ * Enter or Space grabs/stands on what the limb is over; Esc puts it back. With no limb selected, ← → walk when standing on
+ * the ground or a ledge (↑ ↓ look), and otherwise the arrows look around.
  *
  * The limb lifts off the rock and follows the keys smoothly (it speeds up and glides to a stop); the body leans
  * with it and it stops at the edge of reach. It never snaps to holds: it stays exactly where you steer it, and only
@@ -14,7 +15,7 @@ import { camera } from '../render/stage';
 import { surf, clearOfRock } from '../world/terrain';
 import { limbs, body, BF, rootOf, solveBody, currentContacts } from '../climber/body';
 import { game, kbAim, preview } from '../game/state';
-import { evaluatePlacement } from '../game/rules';
+import { evaluatePlacement, standingOn, walk, stopWalk } from '../game/rules';
 import { cam } from './camera';
 import { rockHit, showPreview, placeAt } from './pointer';
 import type { LimbId } from '../types';
@@ -80,14 +81,17 @@ export function updateKeyboardAim(dt: number) {
 
   if (game.state !== 'climb' || !id || limbs[id].anim) {
     kbAim.active = false; kbAim.limb = null;
-    // No limb selected: arrows look around (same limits as dragging).
+    // No limb selected. Standing on the ground or a ledge: ← → walk. Otherwise arrows look around (same limits as dragging).
+    const walking = game.state === 'climb' && !id && dx !== 0 && !!standingOn();
+    if (walking) walk(dx, dt); else stopWalk();
     if (moving && game.state !== 'title') {
       const sp = held.fine ? 0.35 : 1;
-      cam.yaw = clamp(cam.yaw - dx * KEYAIM.lookSpeed * sp * dt, -1.1, 1.1);
+      if (!walking) cam.yaw = clamp(cam.yaw - dx * KEYAIM.lookSpeed * sp * dt, -1.1, 1.1);
       cam.look = clamp(cam.look + dy * KEYAIM.lookSpeed * 3 * sp * dt, -6, 9);
     }
     return;
   }
+  stopWalk();
 
   const l = limbs[id];
   if (kbAim.limb !== id) kbAim.active = false; // selection changed

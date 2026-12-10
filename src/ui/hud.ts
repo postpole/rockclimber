@@ -4,7 +4,8 @@ import { SUMMIT, LEDGES } from '../config';
 import { limbs, body } from '../climber/body';
 import { game, preview } from '../game/state';
 import { fall } from '../game/fall';
-import { attached, stableWith } from '../game/rules';
+import { attached, stableWith, boltInReach, standingOn } from '../game/rules';
+import { CLIP } from '../config';
 import { isDragging } from '../input/pointer';
 import type { LimbId } from '../types';
 
@@ -18,6 +19,8 @@ export function toast(msg: string, kind: '' | 'good' | 'bad' = '') {
   toastTimer = 1.6;
 }
 
+/** Stopwatch format with tenths, e.g. 1:23.4 */
+export function fmtClock(s: number) { const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1); }
 export function fmtTime(s: number) { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 export const gripColor = (g: number) => (g > 55 ? '#5be39a' : g > 25 ? '#ffc44d' : '#ff5a4f');
 
@@ -46,7 +49,7 @@ export function updateHUD(dt: number) {
 
   const h = game.state === 'falling' && fall.rag ? Math.max(0, fall.rag.p.pelvis.y - 0.88) : Math.max(0, body.P.y - 0.88);
   $('height').innerHTML = h.toFixed(1) + '<span>m</span>';
-  $('timer').textContent = fmtTime(game.time);
+  $('timer').textContent = fmtClock(game.time);
   $('movesTxt').textContent = game.moves + ' moves';
   $('fallsTxt').textContent = game.falls + (game.falls === 1 ? ' fall' : ' falls');
   $('progDot').style.bottom = clamp(h / (SUMMIT - 0.2), 0, 1) * 100 + '%';
@@ -57,7 +60,16 @@ export function updateHUD(dt: number) {
     $(el).style.background = gripColor(g);
   }
   $('chalkN').textContent = String(game.chalk);
+  $('hud').style.opacity = game.celebrateT >= 0 ? '0' : '1'; // clear view for the summit celebration
   ($('btnChalk') as HTMLButtonElement).disabled = game.chalk <= 0 || game.state !== 'climb';
+  const sl = game.selected ? limbs[game.selected] : null;
+  ($('btnLetGo') as HTMLButtonElement).disabled = game.state !== 'climb' || !sl || !sl.hand || !sl.hold || !!sl.anim;
+  // Clip button doubles as the rope-loading bar.
+  const bolt = boltInReach(), clip = $('btnClip') as HTMLButtonElement, loading = game.clipCooldown > 0;
+  clip.disabled = !bolt || loading;
+  clip.classList.toggle('loading', loading);
+  clip.style.setProperty('--fill', (loading ? (1 - game.clipCooldown / CLIP.cooldown) * 100 : 100) + '%');
+  $('clipTxt').textContent = loading ? `Rope ${Math.ceil(game.clipCooldown)}s` : 'Clip bolt';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#limbPad button')) b.classList.toggle('busy', !!limbs[b.dataset.l as LimbId].anim);
   $('vignette').style.opacity = String(game.state === 'climb' ? clamp((30 - Math.min(limbs.lh.grip, limbs.rh.grip)) / 30, 0, 1) : 0);
 
@@ -68,9 +80,12 @@ export function updateHUD(dt: number) {
       txt = `${limbs[sel].name}: ${isCoarse ? 'tap' : 'click'} the rock where you want to place it`;
       if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : 'Click to place') : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
-    } else txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';
+    } else if (bolt && !loading) txt = `Bolt in reach: ${isCoarse ? 'tap' : 'click'} it or press B to clip`;
+    else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
+    else txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';
   } else if (game.state === 'falling') txt = fall.rag && fall.rag.bolt ? 'The rope caught you at the last bolt…' : 'Falling…';
-  else if (game.state === 'topout') txt = 'Mantling onto the summit!';
+  else if (game.state === 'mantle') txt = 'Pulling up onto the ledge…';
+  else if (game.state === 'topout') txt = game.celebrateT >= 0 ? '' : 'Mantling onto the summit!';
   const hint = $('hint');
   hint.textContent = txt;
   hint.classList.toggle('warn', warn);

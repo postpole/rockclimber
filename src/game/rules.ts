@@ -4,19 +4,21 @@
  */
 import * as THREE from 'three';
 import { V, clamp, lerp, ease } from '../core/math';
-import { GRIP, KEYAIM } from '../config';
+import { GRIP, KEYAIM, CLIP, WALK } from '../config';
 import { overhang, bodyZ, clearOfRock } from '../world/terrain';
-import { holds, FLAT_TYPES, HOLD_TYPES, makeSmear, nearestHold, addChalkMark, clearChalkMarks } from '../world/holds';
+import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMarks, handsCan, feetCan, holdDist } from '../world/holds';
 import { bolts, setClipped } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
 import { game, preview, resetStats, kbAim } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
+import { startMantle } from './mantle';
+import { routeStart } from '../world/route';
 import { chalkPuff } from '../fx/chalk';
 import { toast, syncLimbButtons } from '../ui/hud';
 import { cam } from '../input/camera';
-import type { Hold, LimbId, Placement, RockHit } from '../types';
+import type { Bolt, Hold, LimbId, Placement, RockHit } from '../types';
 
 /* ---- stances (start, checkpoint, respawn) ---- */
 export function setStance(map: Partial<Record<LimbId, Hold>>, P: THREE.Vector3) {
@@ -35,26 +37,70 @@ export function setStance(map: Partial<Record<LimbId, Hold>>, P: THREE.Vector3) 
   }
 }
 
-/** Stand with both feet on the ground or a ledge, hands free. */
-export function standOn(type: 'ground' | 'ledge', y?: number) {
-  const lf = nearestHold(type, -0.14, y), rf = nearestHold(type, 0.14, y);
-  const s = solveBody({ lh: null, rh: null, lf: contactPos(lf, 'lf'), rf: contactPos(rf, 'rf') }, V(0, lf.y + 0.85, lf.z + 0.4));
+/** Stand with both feet on the ground or a ledge (around x), hands free. */
+export function standOn(type: 'ground' | 'ledge', y?: number, x = 0) {
+  const lf = nearestHold(type, x - WALK.stance, y)!, rf = nearestHold(type, x + WALK.stance, y)!;
+  const s = solveBody({ lh: null, rh: null, lf: contactPos(lf, 'lf'), rf: contactPos(rf, 'rf') }, V((lf.x + rf.x) / 2, lf.y + 0.85, lf.z + 0.4));
   setStance({ lf, rf }, s.P);
+}
+
+/* ---- walking along the ground / a ledge ---- */
+/** The flat surface both feet are on (ground or a ledge), or null. */
+export function standingOn(): { type: 'ground' | 'ledge'; y: number } | null {
+  const a = limbs.lf, b = limbs.rf;
+  const ha = a.anim ? a.anim.hold : a.hold, hb = b.anim ? b.anim.hold : b.hold;
+  if (!ha || !hb || ha.type !== hb.type || (ha.type !== 'ground' && ha.type !== 'ledge') || Math.abs(ha.y - hb.y) > 0.01) return null;
+  return { type: ha.type, y: ha.y };
+}
+
+const walkSt = { on: false, x: 0 };
+export function stopWalk() { walkSt.on = false; }
+/** Walk left (dir < 0) or right (dir > 0). Feet step between the flat holds; any hands on holds let go first. */
+export function walk(dir: number, dt: number) {
+  if (game.state !== 'climb') return;
+  const s = standingOn();
+  if (!s) { walkSt.on = false; return; }
+  if (!walkSt.on) {
+    walkSt.on = true;
+    walkSt.x = ((limbs.lf.anim ? limbs.lf.anim.hold : limbs.lf.hold)!.x + (limbs.rf.anim ? limbs.rf.anim.hold : limbs.rf.hold)!.x) / 2;
+    for (const id of ['lh', 'rh'] as LimbId[]) if (limbs[id].hold && !limbs[id].anim) release(id);
+    select(null);
+  }
+  let minX = 1e9, maxX = -1e9;
+  for (const h of holds) if (h.type === s.type && Math.abs(h.y - s.y) < 0.01) { if (h.x < minX) minX = h.x; if (h.x > maxX) maxX = h.x; }
+  const fl = (limbs.lf.anim ? limbs.lf.anim.hold : limbs.lf.hold)!, fr = (limbs.rf.anim ? limbs.rf.anim.hold : limbs.rf.hold)!;
+  const mid = (fl.x + fr.x) / 2;
+  // the walk target leads the feet by at most a step, so they keep up and never cross
+  walkSt.x = clamp(walkSt.x + dir * WALK.speed * dt, Math.max(minX + WALK.stance, mid - 0.25), Math.min(maxX - WALK.stance, mid + 0.25));
+  game.started = true;
+  if (limbs.lf.anim || limbs.rf.anim) return; // one step at a time
+  // step the trailing foot first; a foot never steps level with or past the other one
+  const order: LimbId[] = dir > 0 ? ['lf', 'rf'] : ['rf', 'lf'];
+  for (const id of order) {
+    const l = limbs[id], target = nearestHold(s.type, walkSt.x + l.side * WALK.stance, s.y);
+    const other = id === 'lf' ? fr : fl;
+    if (target && target !== l.hold && (id === 'lf' ? target.x < other.x - 0.15 : target.x > other.x + 0.15)) {
+      l.anim = { from: l.eff.clone(), hold: target, toPos: contactPos(target, id), t: 0, dur: WALK.stepTime };
+      l.hold = null; l.holdPos = null;
+      return;
+    }
+  }
 }
 
 /** Find a sensible four-point stance with the pelvis near height ty (used after a rope-caught fall). */
 export function findStanceNear(ty: number, cx: number) {
-  const rank: Record<string, number> = { jug: 0, edge: 1, pinch: 1, pocket: 2, sloper: 2, crimp: 3, ledge: 0 };
-  const H = holds.filter(h => !FLAT_TYPES.has(h.type) || h.type === 'ledge')
+  const rank: Record<string, number> = { bar: 0, jug: 0, horn: 0, ledge: 0, edge: 1, pinch: 1, pocket: 2, sloper: 2, crimp: 3 };
+  const H = holds.filter(h => handsCan(h) && h.type !== 'top')
     .filter(h => h.y > ty + 0.75 && h.y < ty + 1.18 && Math.abs(h.x - cx) < 1.0)
-    .sort((a, b) => (rank[a.type] - rank[b.type]) * 0.3 + Math.abs(a.x - cx) - Math.abs(b.x - cx));
-  const Fh = holds.filter(h => h.type !== 'top' && h.y > ty - 0.88 && h.y < ty - 0.38 && Math.abs(h.x - cx) < 0.9)
+    .sort((a, b) => ((rank[a.type] ?? 2) - (rank[b.type] ?? 2)) * 0.3 + Math.abs(a.x - cx) - Math.abs(b.x - cx));
+  const Fh = holds.filter(h => feetCan(h) && h.y > ty - 0.88 && h.y < ty - 0.38 && Math.abs(h.x - cx) < 0.9)
     .sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx));
   const start = V(cx, ty, bodyZ(cx, ty));
   for (const lh of H.slice(0, 6)) for (const rh of H.slice(0, 6)) {
-    if (rh.x < lh.x || (rh === lh && rh.type !== 'jug' && rh.type !== 'ledge') || rh.x - lh.x > 0.85) continue;
+    if (rh.x < lh.x || (rh === lh && rh.use !== 'match-hands' && rh.use !== 'shared') || rh.x - lh.x > 0.85) continue;
     for (const lf of Fh.slice(0, 5)) for (const rf of Fh.slice(0, 5)) {
-      if (rf.x < lf.x - 0.05) continue;
+      if (rf.x < lf.x - 0.05 || (rf === lf && rf.use !== 'match-feet' && rf.use !== 'shared')) continue;
+      if ((lh === lf || lh === rf || rh === lf || rh === rf) && lh.use !== 'shared') continue;
       const map = { lh, rh, lf, rf };
       const c = { lh: contactPos(lh, 'lh'), rh: contactPos(rh, 'rh'), lf: contactPos(lf, 'lf'), rf: contactPos(rf, 'rf') };
       const s = solveBody(c, start);
@@ -70,7 +116,7 @@ export function resetGame() {
   clearChalkMarks();
   resetStats();
   fall.rag = null;
-  standOn('ground');
+  standOn('ground', undefined, routeStart.x);
   select(null);
   climber.visible = true;
   cam.yaw = 0; cam.look = 0;
@@ -88,16 +134,22 @@ function occupiedBy(h: Hold) {
   for (const id of LIMB_IDS) { const l = limbs[id]; if (l.hold === h || (l.anim && l.anim.hold === h)) r.push(id); }
   return r;
 }
-/** Matching hands (or feet) is fine on big holds; never a hand and a foot on one hold. */
-function holdAllowed(id: LimbId, h: Hold) {
-  const l = limbs[id];
-  if (l.hand && h.type === 'ground') return false;
-  if (!l.hand && h.type === 'top') return false;
-  if (l.hold === h) return false;
+/**
+ * Can this limb use this hold, given its category (Hold.use) and who's already on it?
+ * Returns null when allowed, else the reason (shown on the red marker).
+ */
+export function useRule(id: LimbId, h: Hold): string | null {
+  const l = limbs[id], u = h.use;
+  if (l.hand && !handsCan(h)) return h.type === 'ground' ? "Hands can't hold the ground" : "That's a foothold: hands can't use it";
+  if (!l.hand && !feetCan(h)) return h.type === 'top' ? 'Get your hands over the lip first' : 'Hands only: too small for a foot';
+  if (l.hold === h) return 'Already there';
   const occ = occupiedBy(h).filter(o => o !== id);
-  if (!occ.length) return true;
-  if (!(h.type === 'jug' || FLAT_TYPES.has(h.type))) return false;
-  return occ.every(o => limbs[o].hand === l.hand);
+  if (!occ.length) return null;
+  if (u === 'shared') return occ.length >= 2 ? 'No room for another limb' : null;
+  if (u === 'match-hands') return null;      // only hands can be on it, and both may share
+  if (u === 'match-feet') return null;       // only feet can be on it, and both may share
+  if (u === 'either') return occ.some(o => limbs[o].hand !== l.hand) ? 'Hand and foot can\'t share that hold' : 'One limb at a time on that hold';
+  return u === 'hand' ? 'Only one hand fits on that hold' : 'Only one foot fits there';
 }
 
 /** Can this limb go to the spot the player picked? */
@@ -107,18 +159,15 @@ export function evaluatePlacement(id: LimbId, hit: RockHit | null): Placement {
   let h = hit.hold;
   if (!h && !hit.ground) {
     let bd = l.hand ? 0.14 : 0.16;
-    for (const c of holds) { if (!c.mesh) continue; const d = c.pos.distanceTo(hit.point); if (d < bd) { bd = d; h = c; } }
+    for (const c of holds) { if (!c.mesh) continue; const d = holdDist(c, hit.point); if (d < bd) { bd = d; h = c; } }
   }
+  // Hands and feet both need a real hold (or a ledge / the ground for feet): no standing on bare rock.
   if (!h) {
     if (l.hand) return { ok: false, why: hit.ground ? "Hands can't hold the ground" : 'Nothing to grip there' };
-    if (hit.ground) return { ok: false, why: 'Too far from the wall' };
-    if (overhang(hit.point.x, hit.point.y) > 0.05) return { ok: false, why: 'Too steep to smear, find a foothold' };
-    h = makeSmear(hit.point);
+    return { ok: false, why: hit.ground ? 'Too far from the wall' : 'No foothold there' };
   }
-  if (l.hand && h.type === 'ground') return { ok: false, why: "Hands can't hold the ground" };
-  if (!l.hand && h.type === 'top') return { ok: false, why: 'Get your hands over the lip first' };
-  if (l.hold === h) return { ok: false, why: 'Already there' };
-  if (!holdAllowed(id, h)) return { ok: false, why: 'That hold is taken' };
+  const rule = useRule(id, h);
+  if (rule) return { ok: false, why: rule };
   const c = currentContacts(id); c[id] = contactPos(h, id);
   if (!solveBody(c, body.P).ok) return { ok: false, why: 'Out of reach' };
   return { ok: true, hold: h, at: c[id]! };
@@ -152,6 +201,11 @@ function attach(id: LimbId, h: Hold) {
   l.anim = null; l.hold = h; l.holdPos = contactPos(h, id);
   if (l.hand && h.mesh && !h.chalked) addChalkMark(h);
   if (l.hand && h.type === 'top') { topOut(); return; }
+  // both hands on the same ledge from below: pull up onto it automatically
+  if (l.hand && h.type === 'ledge') {
+    const o = limbs[id === 'lh' ? 'rh' : 'lh'], st = standingOn();
+    if (o.hold && o.hold.type === 'ledge' && Math.abs(o.hold.y - h.y) < 0.01 && !(st && st.type === 'ledge' && Math.abs(st.y - h.y) < 0.01)) { startMantle(h.y); return; }
+  }
   if (!l.hand && h.type === 'ledge') {
     const other = limbs[id === 'lf' ? 'rf' : 'lf'];
     if (other.hold && other.hold.type === 'ledge' && game.checkpoint !== h.y) {
@@ -161,10 +215,46 @@ function attach(id: LimbId, h: Hold) {
   }
 }
 
-function release(id: LimbId, msg?: string) {
+export function release(id: LimbId, msg?: string) {
   const l = limbs[id];
   l.hold = null; l.holdPos = null; l.anim = null;
   if (msg) toast(msg, 'bad');
+}
+
+/** Take a hand off its hold to shake out (a free hand recovers fast). Refused if it would make you fall. */
+export function letGo(id: LimbId) {
+  const l = limbs[id];
+  if (game.state !== 'climb' || !l.hand || l.anim || !l.hold) return;
+  if (!stableWith(attached().filter(o => o !== id))) { toast("Can't let go: you'd fall", 'bad'); return; }
+  release(id);
+  select(null);
+  toast(`Shaking out the ${l.name.toLowerCase()}`, 'good');
+}
+
+/* ---- bolts: clipped by the player, with a rope-loading cooldown between clips ---- */
+/** How far the bolt is from the nearer shoulder (m). */
+function boltDist(b: Bolt) { return Math.min(b.pos.distanceTo(BF.lSh), b.pos.distanceTo(BF.rSh)); }
+
+/** The unclipped bolt within reach (the nearest one), or null. */
+export function boltInReach(): Bolt | null {
+  if (game.state !== 'climb') return null;
+  let best: Bolt | null = null, bd = CLIP.reach;
+  for (const b of bolts) { if (b.clipped) continue; const d = boltDist(b); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+
+/** Clip a bolt (the one in reach if none given). Fails if it's out of reach or the rope is still loading. */
+export function clipBolt(b: Bolt | null = boltInReach()) {
+  if (game.state !== 'climb') return false;
+  if (!b) { toast('No bolt in reach', 'bad'); return false; }
+  if (b.clipped) return false;
+  if (boltDist(b) > CLIP.reach) { toast('That bolt is out of reach', 'bad'); return false; }
+  if (game.clipCooldown > 0) { toast(`Rope not ready: ${game.clipCooldown.toFixed(1)} s`, 'bad'); return false; }
+  setClipped(b, true);
+  game.clipCooldown = CLIP.cooldown;
+  game.started = true;
+  toast('Clipped ✓', 'good');
+  return true;
 }
 
 export function chalkUp() {
@@ -189,8 +279,6 @@ function climbPhysics(dt: number) {
     const h = limbs[id].hold!;
     const below = clamp((P.y - h.y - 0.1) / 0.5, 0, 1);
     f += below * HOLD_TYPES[h.type].foot * 0.45;
-    if (h.type === 'sloper' && oh > 0.25 && Math.random() < dt * 0.12 * oh) { release(id, 'Foot slipped!'); return; }
-    if (h.type === 'smear' && Math.random() < dt * (0.025 + Math.max(0, oh + 0.1) * 0.5)) { release(id, 'Your smear slipped!'); return; }
   }
   f *= clamp(1 - Math.max(0, oh) * 1.1, 0.25, 1);
   f = Math.min(f, 0.9);
@@ -216,8 +304,9 @@ function climbPhysics(dt: number) {
       const share = load * w[id]! / wsum;
       let q = HOLD_TYPES[h.type].hand;
       if (h.type === 'sloper' && h.y < P.y + 0.75) q *= 1.6; // slopers only work with your weight hanging below them
-      l.grip -= GRIP.drain * share * q * dt;
-      if (share < 0.12) l.grip += GRIP.restRegen * dt;
+      // Hard positions drain; restful ones (easy hold, good feet, balanced) slowly recover. Continuous at the boundary.
+      const d = GRIP.drain * share * q;
+      l.grip += (GRIP.restRegen * clamp(1 - d / GRIP.restBelow, 0, 1) - d) * dt;
       if (l.grip <= 0) { l.grip = 0; release(id, (id === 'lh' ? 'Left' : 'Right') + ' hand pumped out!'); return; }
     } else l.grip += GRIP.freeRegen * dt;
     l.grip = Math.min(100, l.grip);
@@ -226,12 +315,11 @@ function climbPhysics(dt: number) {
   if (minGrip < 25 && !game.pumpWarned) { game.pumpWarned = true; toast('Forearms pumping! Rest or chalk up', 'bad'); }
   if (minGrip > 50) game.pumpWarned = false;
 
-  // auto-clip bolts as you pass them
-  for (const b of bolts) if (!b.clipped && P.y > b.y + 0.15 && Math.abs(P.x - b.x) < 1.6) { setClipped(b, true); toast('Clipped ✓', 'good'); }
 }
 
 const _tg = V(), _off = V();
 export function updateClimb(dt: number, t: number) {
+  if (game.clipCooldown > 0) game.clipCooldown = Math.max(0, game.clipCooldown - dt);
   for (const id of LIMB_IDS) {
     const l = limbs[id];
     if (l.anim) { l.anim.t += dt / l.anim.dur; if (l.anim.t >= 1) attach(id, l.anim.hold); if (game.state !== 'climb') return; }

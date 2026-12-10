@@ -1,4 +1,4 @@
-/** Topping out: mantle onto the summit, celebrate, show the results. */
+/** Topping out: mantle onto the summit, then celebrate (congratulations card, confetti, camera orbit). */
 import * as THREE from 'three';
 import { V, clamp, lerp, ease } from '../core/math';
 import { SUMMIT } from '../config';
@@ -7,6 +7,7 @@ import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, buildClimbPose } from '..
 import { game } from './state';
 import { select } from './rules';
 import { toast, showWin } from '../ui/hud';
+import { startConfetti } from '../fx/confetti';
 
 const top = { t: 0, start: V(), end: V(), shown: false };
 const _tg = V(), _o = V();
@@ -36,5 +37,10 @@ export function updateTopout(dt: number, t: number) {
     l.eff.lerp(tgt, 1 - Math.exp(-dt * 8));
   }
   buildClimbPose(P, null, true);
-  if (top.t > 2.2 && !top.shown) { top.shown = true; showWin(game.time, game.moves, game.falls); }
+  if (top.t > 2.2 && !top.shown) {
+    top.shown = true; game.celebrateT = 0;
+    showWin(game.time, game.moves, game.falls);
+    startConfetti(document.getElementById('win')!);
+  }
+  if (game.celebrateT >= 0) game.celebrateT += dt;
 }

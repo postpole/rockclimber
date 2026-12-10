@@ -15,19 +15,22 @@ Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The
 - `config.ts`: all tuning numbers (route, climber proportions, grip fatigue). Put new tunables here.
 - `world/terrain.ts`: the rock shape. `surfRaw()` sculpts it from noise. It's sampled into the height field `HZ`, and `surf(x, y)` returns the **exact** z of the rendered triangles.
 - `world/environment.ts`: builds the face mesh from `HZ` plus all scenery. `env` holds refs (face, lip, ground) used for raycasting.
-- `world/holds.ts`: hold generation (seeded), hold meshes, `grip`/`step` contact points, chalk marks, smears.
+- `world/holds.ts`: hold shapes and meshes, `grip`/`step` contact points, chalk marks. Every shape has one `use` (`USE_OF`): jug/edge = either, bar = match-hands, crimp/sloper/pocket/pinch = hand, chip = foot, rail = match-feet, horn = shared; ledge = shared, ground = match-feet, top = match-hands. No smearing on bare rock.
+- `world/route.ts`: seeded route generation from `ROUTE` (config): spine → categories by height → rest clusters → distractors. `?seed=` and `?level=easy|normal|hard` in the URL pick the route.
+- `game/routecheck.ts`: validation. Plays the route with the reference greedy bot (`bestMove`, also `__game.botMove`) and adds helper holds where it gets stuck or would pump out.
 - `world/bolts.ts`: bolts/quickdraws, belayer, rope rendering.
 - `climber/body.ts`: limbs, `solveBody()` (where the pelvis can be given contacts; `ok=false` = out of reach), `contactPos()`, 2-bone IK, `pose` (joint positions).
 - `climber/model.ts`: the 3D character. `renderPose(pose, lookTarget, falling)` places all parts. Replace this file to swap in a rigged glTF character; keep the signature.
 - `game/state.ts`: `game` (mode, stats, selection) and `preview` (placement marker).
-- `game/rules.ts`: `evaluatePlacement()` (is the picked spot valid, and why not), `tryMove()`, `climbPhysics()` (weight distribution, balance, grip fatigue, slips, bolt clipping, checkpoints), `updateClimb()`.
+- `game/rules.ts`: `evaluatePlacement()` (is the picked spot valid, and why not; hold categories via `useRule()`), `tryMove()`, `climbPhysics()` (weight distribution, balance, grip fatigue, slips, checkpoints), `clipBolt()`/`boltInReach()` (manual clipping with a rope-loading cooldown, `CLIP` in config), `updateClimb()`.
 - `game/fall.ts`: verlet ragdoll, rope catch at the highest clipped bolt, respawn.
-- `game/topout.ts`: mantle and the win screen.
+- `game/mantle.ts`: automatic pull-up onto a ledge once both hands hold it (mode `'mantle'`), ends standing on the ledge (checkpoint).
+- `game/topout.ts`: summit mantle, then the celebration (congratulations card, confetti from `fx/confetti.ts`, camera orbit driven by `game.celebrateT`).
 - `input/pointer.ts`: picking (`rockHit` raycast), tap/drag/pinch/keyboard, live preview.
 - `input/camera.ts`: follow camera; the shadow camera follows the focus.
 - `ui/hud.ts` (DOM overlay), `ui/markers.ts` (rings + placement marker), `fx/chalk.ts`.
 
-Game modes: `'title' | 'climb' | 'falling' | 'topout'`.
+Game modes: `'title' | 'climb' | 'mantle' | 'falling' | 'topout'`. Standing on the ground or a ledge with no limb selected, ← → walk (`walk()` in `rules.ts`).
 
 ## Rules to keep (things that break easily)
 1. **Limbs must never go inside the rock.** Use `surf()` (exact), never `surfRaw()`, for anything touching the face. Keep `clearOfRock()` on contacts, effectors and elbows/knees.
@@ -39,7 +42,7 @@ Game modes: `'title' | 'climb' | 'falling' | 'topout'`.
 7. It must work on touch phones: test with the dev server's Network URL. Hit targets ≥ 44 px.
 
 ## Testing
-`window.__game` exposes state and actions for automated play-tests (e.g. Playwright): `evaluatePlacement`, `tryMove`, `findStanceNear`, `startFall`, `holds`, `limbs`, `body`, `surf`, … A bot that greedily picks valid holds should still reach `game.state === 'topout'` with zero falls. Check that after changing holds, reach or physics.
+`window.__game` exposes state and actions for automated play-tests (e.g. Playwright): `evaluatePlacement`, `tryMove`, `findStanceNear`, `startFall`, `holds`, `limbs`, `body`, `surf`, … A bot that plays `__game.botMove()` (and calls `clipBolt()` whenever `boltInReach()` and the cooldown allow) should still reach `game.state === 'topout'` with zero falls. Check that after changing holds, reach or physics, on several seeds and levels (`?seed=3`, `?level=hard&seed=5`, …). `__game.routeCheck` shows the validation result and how many helper holds it added.
 
 ## Likely next steps
 - Multiple routes/levels as data (seed + difficulty + features) and a level select

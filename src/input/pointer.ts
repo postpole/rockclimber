@@ -11,8 +11,14 @@ import { env } from '../world/environment';
 import { holdMeshes, ledgeMeshes, nearestOf } from '../world/holds';
 import { surfNormal } from '../world/terrain';
 import { limbs, LIMB_IDS } from '../climber/body';
+
+/** Keys that select a limb: Q left hand, E right hand, A left foot, D right foot. */
+const LIMB_KEYS: Record<string, LimbId> = { q: 'lh', e: 'rh', a: 'lf', d: 'rf' };
 import { game, preview, kbAim } from '../game/state';
-import { select, evaluatePlacement, tryMove, chalkUp, resetGame } from '../game/rules';
+import { select, evaluatePlacement, tryMove, chalkUp, resetGame, letGo, clipBolt } from '../game/rules';
+import { bolts } from '../world/bolts';
+import { stopConfetti } from '../fx/confetti';
+import type { Bolt } from '../types';
 import { cam, recenterCamera } from './camera';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
@@ -38,6 +44,19 @@ export function pickLimb(x: number, y: number, maxD = isCoarse ? 46 : 32) {
     if (d < bd) { bd = d; best = id; }
   }
   return best ? { id: best, d: bd } : null;
+}
+
+/** The unclipped bolt under the pointer (screen distance), or null. */
+export function pickBolt(x: number, y: number, maxD = isCoarse ? 34 : 22): Bolt | null {
+  let best: Bolt | null = null, bd = maxD;
+  for (const b of bolts) {
+    if (b.clipped) continue;
+    const s = toScreen(b.pos);
+    if (s.z > 1) continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < bd) { bd = d; best = b; }
+  }
+  return best;
 }
 
 const raycaster = new THREE.Raycaster(), _ndc = new THREE.Vector2();
@@ -76,6 +95,8 @@ function handleTap(x: number, y: number) {
   if (game.state !== 'climb') return;
   const sel = game.selected, lh = pickLimb(x, y);
   if (lh && (!sel || (lh.id !== sel && lh.d < 28) || (lh.id === sel && lh.d < 22))) { select(lh.id === sel ? null : lh.id); return; }
+  const bolt = pickBolt(x, y);
+  if (bolt) { clipBolt(bolt); return; }
   if (sel) placeAt(sel, x, y);
 }
 
@@ -89,7 +110,7 @@ export function updatePreview() {
   }
 }
 
-function startClimb() { resetGame(); game.state = 'climb'; }
+function startClimb() { $('win').classList.add('hidden'); stopConfetti(); resetGame(); game.state = 'climb'; }
 
 export function setupInput() {
   canvas.addEventListener('pointerdown', e => {
@@ -143,6 +164,8 @@ export function setupInput() {
     select(game.selected === id ? null : id);
   });
   $('btnChalk').addEventListener('click', chalkUp);
+  $('btnLetGo').addEventListener('click', () => { if (game.selected) letGo(game.selected); });
+  $('btnClip').addEventListener('click', () => clipBolt());
   $('btnCam').addEventListener('click', recenterCamera);
   $('btnHelp').addEventListener('click', () => { $('title').classList.remove('hidden'); $('btnStart').textContent = game.state === 'title' ? 'Start climbing' : 'Resume'; });
   $('btnRestart').addEventListener('click', () => { if (game.state === 'title') return; startClimb(); toast('New attempt', 'good'); });
@@ -150,13 +173,16 @@ export function setupInput() {
     $('title').classList.add('hidden');
     if (game.state === 'title') { startClimb(); cam.pos.set(0, 3, 9); }
   });
-  $('btnAgain').addEventListener('click', () => { $('win').classList.add('hidden'); startClimb(); });
+  $('btnAgain').addEventListener('click', () => { startClimb(); });
 
   // keyboard
   addEventListener('keydown', e => {
-    if (e.key >= '1' && e.key <= '4') { const id = LIMB_IDS[+e.key - 1]; if (game.state === 'climb' && !limbs[id].anim) select(game.selected === id ? null : id); }
+    const limbKey = LIMB_KEYS[e.key.toLowerCase()];
+    if (limbKey) { const id = limbKey; if (game.state === 'climb' && !limbs[id].anim) select(game.selected === id ? null : id); }
     else if (e.key === 'Escape') select(null);
     else if (e.key === 'c' || e.key === 'C') chalkUp();
+    else if ((e.key === 'x' || e.key === 'X') && game.selected) letGo(game.selected);
+    else if ((e.key === 'b' || e.key === 'B') && !e.repeat) clipBolt();
     else if (e.key === 'r' || e.key === 'R') recenterCamera();
     else if (e.key === 'h' || e.key === 'H') $('btnHelp').click();
   });

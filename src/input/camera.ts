@@ -1,5 +1,6 @@
 /** Follow camera (and the slow orbit on the title screen). Shadows follow the camera focus. */
 import { V } from '../core/math';
+import { CELEBRATE } from '../config';
 import { camera, sun, SUN_DIR } from '../render/stage';
 import { surf, groundH } from '../world/terrain';
 import { body } from '../climber/body';
@@ -14,7 +15,13 @@ const baseDist = () => (camera.aspect < 0.75 ? 7.6 : 5.6);
 const _f = V(), _want = V();
 
 export function updateCamera(dt: number, t: number) {
-  if (game.state === 'title') {
+  if (game.state === 'topout' && game.celebrateT >= 0) {
+    // summit: circle the climber, a full turn every CELEBRATE.orbitTime seconds
+    const a = (game.celebrateT / CELEBRATE.orbitTime) * Math.PI * 2;
+    cam.focus.lerp(_f.set(body.P.x, body.P.y + 0.5, body.P.z), 1 - Math.exp(-dt * 3));
+    _want.set(cam.focus.x + Math.sin(a) * CELEBRATE.dist, body.P.y + CELEBRATE.height, cam.focus.z + Math.cos(a) * CELEBRATE.dist);
+    cam.pos.lerp(_want, 1 - Math.exp(-dt * 3));
+  } else if (game.state === 'title') {
     const dist = 19, yaw = Math.sin(t * 0.12) * 0.55;
     cam.focus.lerp(_f.set(0, 7 + Math.sin(t * 0.15) * 3, 0), 1 - Math.exp(-dt * 2));
     cam.pos.lerp(_want.set(cam.focus.x + Math.sin(yaw) * dist, cam.focus.y + 1, cam.focus.z + Math.cos(yaw) * dist), 1 - Math.exp(-dt * 2));

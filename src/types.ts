@@ -1,12 +1,21 @@
 import type * as THREE from 'three';
 
 export type LimbId = 'lh' | 'rh' | 'lf' | 'rf';
-export type HoldType = 'jug' | 'edge' | 'crimp' | 'sloper' | 'pocket' | 'pinch' | 'ledge' | 'ground' | 'top' | 'smear';
-export type GameMode = 'title' | 'climb' | 'falling' | 'topout';
+export type HoldType = 'jug' | 'edge' | 'crimp' | 'sloper' | 'pocket' | 'pinch' | 'bar' | 'chip' | 'rail' | 'horn' | 'ledge' | 'ground' | 'top';
+/**
+ * Which limbs a hold takes. Each shape has exactly one use, so players can read it from the rock:
+ * hand = one hand only, foot = one foot only, either = one hand or one foot,
+ * match-hands = both hands can share it, match-feet = both feet can share it, shared = any limbs (hand + foot too).
+ */
+export type HoldUse = 'hand' | 'foot' | 'either' | 'match-hands' | 'match-feet' | 'shared';
+export type GameMode = 'title' | 'climb' | 'mantle' | 'falling' | 'topout';
 
 export interface Hold {
   id: number;
   type: HoldType;
+  use: HoldUse;
+  /** Half the length of long holds (bars, rails) along the wall; 0 for compact holds. */
+  halfLen: number;
   x: number;
   y: number;
   z: number;

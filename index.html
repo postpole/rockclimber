@@ -14,10 +14,16 @@
 <div id="vignette"></div>
 <div id="hud">
   <div id="topbar">
-    <div class="panel" id="stats">
-      <div class="lbl">HEIGHT</div>
-      <div id="height">0.0<span>m</span></div>
-      <div class="sub"><span id="timer">0:00</span> · <span id="movesTxt">0 moves</span> · <span id="fallsTxt">0 falls</span></div>
+    <div class="leftcol">
+      <div class="panel" id="stats">
+        <div class="lbl">HEIGHT</div>
+        <div id="height">0.0<span>m</span></div>
+        <div class="sub"><span id="movesTxt">0 moves</span> · <span id="fallsTxt">0 falls</span></div>
+      </div>
+      <div class="panel" id="timerBox">
+        <div class="lbl">⏱ TIME</div>
+        <div id="timer">0:00.0</div>
+      </div>
     </div>
     <div class="btns">
       <button id="btnCam" title="Recenter camera (R)">◎</button>
@@ -34,13 +40,17 @@
     <div class="panel" id="grips">
       <div class="grip"><span>L grip</span><div class="bar"><i id="gL"></i></div></div>
       <div class="grip"><span>R grip</span><div class="bar"><i id="gR"></i></div></div>
-      <button id="btnChalk" title="Chalk up (C)">Chalk up · <b id="chalkN">3</b></button>
+      <button id="btnChalk" title="Chalk up (C)">Chalk up · <b id="chalkN">3</b><kbd>C</kbd></button>
+      <div class="row2">
+        <button id="btnLetGo" title="Take the selected hand off to shake out (X)" disabled>Let go<kbd>X</kbd></button>
+        <button id="btnClip" title="Clip the bolt in reach (B)" disabled><span id="clipTxt">Clip bolt</span><kbd>B</kbd></button>
+      </div>
     </div>
     <div id="limbPad">
-      <button data-l="lh">L HAND<small>1</small></button>
-      <button data-l="rh">R HAND<small>2</small></button>
-      <button data-l="lf">L FOOT<small>3</small></button>
-      <button data-l="rf">R FOOT<small>4</small></button>
+      <button data-l="lh">L HAND<small>Q</small></button>
+      <button data-l="rh">R HAND<small>E</small></button>
+      <button data-l="lf">L FOOT<small>A</small></button>
+      <button data-l="rf">R FOOT<small>D</small></button>
     </div>
   </div>
   <div id="toast"></div>
@@ -54,21 +64,22 @@
     <ul>
       <li><b>Pick a limb</b>: tap a hand or foot on your climber, or use the L/R buttons.</li>
       <li><b>Place it anywhere</b>: tap the rock where it should go, or drag the limb there. You choose the spot. The marker turns <b style="color:#ff6b5f">red</b> if there's nothing to grip or it's out of reach.</li>
-      <li><b>Read the rock</b>: grab natural features like jugs, edges, crimps, slopers, pockets and pinches. Cracks hide good edges. On slabby rock your feet can smear on bare stone.</li>
+      <li><b>Read the rock</b>: the shape tells you which limbs fit. Chunky jugs and edges: a hand or a foot. Long bars: both hands. Sharp flakes, pinches, slopers and pockets: hands only. Flat chips: one foot; long low rails: both feet. Big horns: anything. Cracks hide good edges.</li>
       <li><b>Don't fall</b>: keep at least one hand on the rock unless you're standing on a ledge or the ground.</li>
       <li><b>Use your feet</b>: feet below your hips take weight off your arms. Overhangs put it back on them.</li>
-      <li><b>Watch your grip</b>: small holds and bad balance pump you out. Shake out, rest on ledges, or chalk up.</li>
-      <li><b>Bolts clip automatically</b>, so the rope catches falls at the last bolt. Top out over the lip at 24 m.</li>
+      <li><b>Watch your grip</b>: small holds and bad balance pump you out. Easy holds with good feet let a hand recover slowly. Select a hand and Let go (X) to shake it out faster, rest on ledges, or chalk up.</li>
+      <li><b>Ledges are checkpoints</b>: grab the ledge with both hands from below and you'll pull yourself up onto it. On the ground or a ledge, walk left and right with ← →.</li>
+      <li><b>Clip the bolts yourself</b>: when a bolt is in reach it gets a ring. Click/tap it, press B or use Clip bolt. The rope catches falls at your highest clipped bolt. After each clip the rope needs a few seconds to load before the next. Top out over the lip at 24 m.</li>
     </ul>
-    <div class="keys">Keys: 1–4 select limbs · arrows move the selected hand/foot (combine for diagonals, hold Shift for fine moves) · Enter/Space grab/stand · Esc put it back · arrows look around when no limb is selected · C chalk · R recenter · Esc deselect · drag empty space to look around · scroll or pinch to zoom</div>
+    <div class="keys">Keys: Q / E select left / right hand · A / D select left / right foot · arrows move the selected hand/foot (combine for diagonals, hold Shift for fine moves) · Enter/Space grab/stand · Esc put it back · X let go of the selected hand to shake out · B clip bolt · ← → walk along the ground or a ledge (no limb selected) · arrows look around when no limb is selected · C chalk · R recenter · Esc deselect · drag empty space to look around · scroll or pinch to zoom</div>
     <button class="big" id="btnStart">Start climbing</button>
   </div>
 </div>
 
-<div id="win" class="overlay hidden">
+<div id="win" class="overlay celebrate hidden">
   <div class="card" style="text-align:center">
-    <h1>SUMMIT!</h1>
-    <h2>You topped out on the Ochre Spire</h2>
+    <h1>Congratulations!</h1>
+    <h2>You reached the top of the Ochre Spire</h2>
     <div class="winstats">
       <div><b id="wTime">0:00</b><span>TIME</span></div>
       <div><b id="wMoves">0</b><span>MOVES</span></div>
