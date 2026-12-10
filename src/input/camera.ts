@@ -1,10 +1,11 @@
 /** Follow camera (and the slow orbit on the title screen). Shadows follow the camera focus. */
 import { V } from '../core/math';
-import { CELEBRATE } from '../config';
+import { CELEBRATE, LANES } from '../config';
 import { camera, sun, SUN_DIR } from '../render/stage';
 import { surf, groundH } from '../world/terrain';
 import { body } from '../climber/body';
-import { game } from '../game/state';
+import { game, team } from '../game/state';
+import { routeStart } from '../world/route';
 import { fall } from '../game/fall';
 
 /** yaw/look/zoom are player-controlled offsets; focus/pos are smoothed. */
@@ -22,12 +23,15 @@ export function updateCamera(dt: number, t: number) {
     _want.set(cam.focus.x + Math.sin(a) * CELEBRATE.dist, body.P.y + CELEBRATE.height, cam.focus.z + Math.cos(a) * CELEBRATE.dist);
     cam.pos.lerp(_want, 1 - Math.exp(-dt * 3));
   } else if (game.state === 'title') {
-    const dist = 19, yaw = Math.sin(t * 0.12) * 0.55;
-    cam.focus.lerp(_f.set(0, 7 + Math.sin(t * 0.15) * 3, 0), 1 - Math.exp(-dt * 2));
+    // title: a slow orbit of the wall (in a room, of your own lane)
+    const dist = 19, yaw = Math.sin(t * 0.12) * 0.55, fx = team.on ? routeStart.x : 0;
+    cam.focus.lerp(_f.set(fx, 7 + Math.sin(t * 0.15) * 3, 0), 1 - Math.exp(-dt * 2));
     cam.pos.lerp(_want.set(cam.focus.x + Math.sin(yaw) * dist, cam.focus.y + 1, cam.focus.z + Math.cos(yaw) * dist), 1 - Math.exp(-dt * 2));
   } else {
     const src = game.state === 'falling' && fall.rag ? fall.rag.p.pelvis : body.P;
-    _f.set(src.x * 0.85, src.y + 0.75 + cam.look, Math.max(src.z, surf(src.x, src.y + cam.look) + 0.2));
+    // always your own climber (in a room too, wherever the others are); on the wide room wall exactly centred on you,
+    // solo slightly pulled towards the middle of the wall
+    _f.set(src.x * (LANES > 1 ? 1 : 0.85), src.y + 0.75 + cam.look, Math.max(src.z, surf(src.x, src.y + cam.look) + 0.2));
     _f.y = Math.max(_f.y, 1.2);
     const dist = baseDist() * cam.zoom, h = -0.35 + cam.zoom * 0.25;
     cam.focus.lerp(_f, 1 - Math.exp(-dt * (game.state === 'falling' ? 5 : 4)));
@@ -38,7 +42,7 @@ export function updateCamera(dt: number, t: number) {
   camera.position.copy(cam.pos);
   camera.lookAt(cam.focus);
 
-  const sf = game.state === 'title' ? _f.set(0, 8, 0) : cam.focus;
+  const sf = game.state === 'title' ? _f.set(team.on ? routeStart.x : 0, 8, 0) : cam.focus;
   sun.target.position.copy(sf);
   sun.position.copy(sf).addScaledVector(SUN_DIR, 30);
   const ext = game.state === 'title' ? 14 : 4.5;

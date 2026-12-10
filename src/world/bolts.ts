@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { V, placeSeg } from '../core/math';
 import { scene } from '../render/stage';
 import { flat } from '../render/materials';
-import { surf } from './terrain';
-import { WIDE } from '../config';
+import { surf, lipFrontZ } from './terrain';
+import { WIDE, SUMMIT, LEDGES, onShelf } from '../config';
 import type { Bolt, Stance } from '../types';
 
 /** Clips the player has placed, in the order they placed them (the rope runs through them in that order). */
@@ -65,37 +65,62 @@ const ropeSegGeo = new THREE.CylinderGeometry(0.014, 0.014, 1, 5);
 const ropeSegs: THREE.Mesh[] = [];
 const ropeStart = BELAY.clone().add(V(-0.1, 1.0, -0.35));
 
+/** Rope drawing: pieces about this long (m), and how far in front of the rock every point of it stays (m). */
+const ROPE_STEP = 0.2, ROPE_CLEAR = 0.035;
+
+/** Keep a rope point in front of the rock: the face, the ledge shelves and the summit lip (never inside them). */
+function keepOut(p: THREE.Vector3) {
+  if (p.y > 0.02 && p.y <= SUMMIT) p.z = Math.max(p.z, surf(p.x, p.y) + ROPE_CLEAR);
+  if (p.y > SUMMIT - 0.75 && p.y < SUMMIT + 0.15) p.z = Math.max(p.z, lipFrontZ(p.x) + ROPE_CLEAR);
+  for (const L of LEDGES) if (Math.abs(p.y - L) < 0.16 && onShelf(p.x)) p.z = Math.max(p.z, surf(p.x, L) + 0.45);
+}
+
+// pooled points (no allocations per frame)
+const ctrl: THREE.Vector3[] = [], samp: THREE.Vector3[] = [];
+let nCtrl = 0, nSamp = 0, nSeg = 0;
+const pt = (arr: THREE.Vector3[], i: number) => arr[i] ?? (arr[i] = V());
+function ctrlPush(v: THREE.Vector3) { return pt(ctrl, nCtrl++).copy(v); }
+/** Draw the polyline ctrl[0..nCtrl) as rope: split into short pieces, every point kept in front of the rock. */
+function drawRun() {
+  const start = nSamp;
+  for (let i = 0; i < nCtrl - 1; i++) {
+    const a = ctrl[i], b = ctrl[i + 1], n = Math.max(1, Math.ceil(a.distanceTo(b) / ROPE_STEP));
+    for (let k = i === 0 ? 0 : 1; k <= n; k++) keepOut(pt(samp, nSamp++).lerpVectors(a, b, k / n));
+  }
+  for (let i = start; i < nSamp - 1; i++) {
+    let m = ropeSegs[nSeg];
+    if (!m) { m = new THREE.Mesh(ropeSegGeo, ropeMat); m.castShadow = true; scene.add(m); ropeSegs.push(m); }
+    m.visible = true; placeSeg(m, samp[i], samp[i + 1]); nSeg++;
+  }
+  nCtrl = 0;
+}
+const _m = V();
+
 /**
  * The rope: from the belayer through the clips (in the order they went in) to `harness`. In a room the whole team is on
  * the same rope: `team` lists every climber's harness in lane order, joined by sagging spans, and the rope from the last
- * clip runs to `harness` (the climber who clipped last).
+ * clip runs to `harness` (the climber who clipped last). It never goes into the rock: it's drawn in short pieces and
+ * every point is kept in front of the face, the ledges and the lip.
  */
 export function updateRope(harness: THREE.Vector3, team?: THREE.Vector3[]) {
-  const pts = [ropeStart];
-  for (const b of bolts) pts.push(b.ropePt);
-  const last = pts[pts.length - 1];
-  // a little slack sag in the last span
-  const mid = V().addVectors(last, harness).multiplyScalar(0.5);
-  mid.y -= Math.min(0.35, last.distanceTo(harness) * 0.08); mid.z += 0.08;
-  pts.push(mid, harness);
-  // the first span sags from the belayer
-  const full = [pts[0]];
-  for (let i = 1; i < pts.length; i++) {
-    if (i === 1) { const m = V().addVectors(pts[0], pts[1]).multiplyScalar(0.5); m.y -= 0.25; m.z += 0.15; full.push(m); }
-    full.push(pts[i]);
-  }
-  const spans: [THREE.Vector3, THREE.Vector3][] = [];
-  for (let i = 0; i < full.length - 1; i++) spans.push([full[i], full[i + 1]]);
-  // the team rope between neighbouring climbers: a sagging span split in three
+  nSamp = 0; nSeg = 0; nCtrl = 0;
+  // belayer → (sag) → clips → (slack sag) → harness
+  ctrlPush(ropeStart);
+  const first = bolts.length ? bolts[0].ropePt : harness;
+  _m.addVectors(ropeStart, first).multiplyScalar(0.5); _m.y -= 0.25; _m.z += 0.15; ctrlPush(_m);
+  for (const b of bolts) ctrlPush(b.ropePt);
+  const last = bolts.length ? bolts[bolts.length - 1].ropePt : _m;
+  if (bolts.length) { _m.addVectors(last, harness).multiplyScalar(0.5); _m.y -= Math.min(0.35, last.distanceTo(harness) * 0.08); _m.z += 0.08; ctrlPush(_m); }
+  ctrlPush(harness);
+  drawRun();
+  // the team rope between neighbouring climbers: a sagging span
   if (team) for (let i = 0; i < team.length - 1; i++) {
-    const a = team[i], b = team[i + 1], sag = Math.min(0.9, 0.25 + a.distanceTo(b) * 0.12);
-    const p1 = V().lerpVectors(a, b, 1 / 3), p2 = V().lerpVectors(a, b, 2 / 3);
-    p1.y -= sag * 0.85; p2.y -= sag * 0.85; p1.z += 0.12; p2.z += 0.12;
-    spans.push([a, p1], [p1, p2], [p2, b]);
+    const a = team[i], b = team[i + 1], sag = Math.min(0.9, 0.25 + a.distanceTo(b) * 0.12) * 0.85;
+    ctrlPush(a);
+    _m.lerpVectors(a, b, 1 / 3); _m.y -= sag; _m.z += 0.12; ctrlPush(_m);
+    _m.lerpVectors(a, b, 2 / 3); _m.y -= sag; _m.z += 0.12; ctrlPush(_m);
+    ctrlPush(b);
+    drawRun();
   }
-  while (ropeSegs.length < spans.length) { const m = new THREE.Mesh(ropeSegGeo, ropeMat); m.castShadow = true; scene.add(m); ropeSegs.push(m); }
-  for (let i = 0; i < ropeSegs.length; i++) {
-    const m = ropeSegs[i];
-    if (i < spans.length) { m.visible = true; placeSeg(m, spans[i][0], spans[i][1]); } else m.visible = false;
-  }
+  for (let i = nSeg; i < ropeSegs.length; i++) ropeSegs[i].visible = false;
 }

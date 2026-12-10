@@ -98,7 +98,8 @@
   kbd{display:inline-block;min-width:20px;padding:2px 5px;border-radius:5px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);border-bottom-width:2px;font-family:inherit;font-size:11px;font-weight:700;line-height:1.2;text-align:center}
   /* phones: two picture columns, and no keyboard row (touch only) */
   @media (max-width: 600px){ .tiles{grid-template-columns:1fr 1fr;gap:8px} .card.howto{padding:16px 14px 14px} }
-  @media (hover: none) and (pointer: coarse){ .keys{display:none} }
+  .touch-only{display:none}
+  @media (hover: none) and (pointer: coarse){ .keys,.key-only{display:none} .touch-only{display:inline} }
   .winstats{display:flex;justify-content:space-around;margin:10px 0 18px;text-align:center}
   .winstats b{display:block;font-size:26px;color:#fff}
   .winstats span{font-size:12px;opacity:.7;letter-spacing:.1em}

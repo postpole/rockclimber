@@ -85,13 +85,14 @@ export function updateHUD(dt: number) {
     const sel = game.selected;
     if (game.clipMode) {
       if (clipPreview.live && !clipPreview.ok) { warn = true; txt = '✕ ' + clipPreview.why; }
-      else txt = clipPreview.live ? `${isCoarse ? 'Tap' : 'Click'} to clip here${isCoarse ? '' : ' (or Enter)'} · Esc to cancel` : `${isCoarse ? 'Tap' : 'Click'} the rock to place your clip · Esc to cancel`;
+      else txt = isCoarse ? (clipPreview.live ? 'Tap to clip here · Esc to cancel' : 'Tap the rock to place your clip') : 'Arrows move the clip · Enter places it · Esc cancels';
     } else if (sel) {
-      txt = isCoarse ? `${limbs[sel].name}: drag it, or tap the rock where it should go` : `${limbs[sel].name}: move the mouse to move it`;
-      if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : 'Click to place · right-click to put it back') : '✕ ' + preview.why; }
+      txt = isCoarse ? `${limbs[sel].name}: drag it, or tap the rock where it should go` : `${limbs[sel].name}: arrows move it · Enter grabs · Esc puts it back`;
+      if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : 'Enter to grab here · Esc to put it back') : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
     } else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
-    else txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';
+    else if (isCoarse) txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';
+    else txt = game.moves === 0 ? 'Press Q or E to pick a hand, then the arrows to move it' : 'Q / E hands · A / D feet · arrows move · Enter grabs';
   } else if (game.state === 'falling') txt = fall.rag && fall.rag.bolt ? 'The rope caught you at your last clip…' : 'Falling…';
   else if (game.state === 'mantle') txt = 'Pulling up onto the ledge…';
   else if (game.state === 'topout') txt = game.celebrateT >= 0 ? '' : 'Mantling onto the summit!';
