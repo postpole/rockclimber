@@ -8,7 +8,7 @@ Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeS
 - `npm run typecheck`: types only
 
 ## Coordinate system
-Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The climber faces `-z`. The summit lip is at `SUMMIT` (24.6). Ledges at `LEDGES` (8, 16); each is two shelves with an open gap in the middle (`LEDGE`, `onShelf()` in config).
+Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The climber faces `-z`. The face ends at `SUMMIT` (24.6), where the summit plateau starts flush with it (`lipFrontZ(x)` = the face's top line, rounded edge `SUMMIT_EDGE`; no overhanging lip, so the top is reachable everywhere, including the wide room wall). Ledges at `LEDGES` (8, 16); each is two shelves with an open gap in the middle (`LEDGE`, `onShelf()` in config).
 
 ## Architecture (src/)
 - `main.ts`: builds everything, then runs the loop: state update → pose → `renderPose` + rope → camera → preview/markers → HUD → render.
@@ -25,7 +25,8 @@ Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The
 - `game/rules.ts`: `evaluatePlacement()` (is the picked spot valid, and why not; hold categories via `useRule()`), `tryMove()`, `climbPhysics()` (weight distribution, balance, grip fatigue, slips, checkpoints), `toggleClipMode()`/`evaluateClip()`/`placeClip()` (B: place a clip anywhere in reach, rope-loading cooldown, `CLIP` in config), `updateClimb()`.
 - `game/fall.ts`: verlet ragdoll, rope catch at the last clip, respawn in the stance that clip was placed from (else last ledge, else ground).
 - `game/mantle.ts`: automatic pull-up onto a ledge once both hands hold it (mode `'mantle'`), ends standing on the ledge (checkpoint).
-- `game/topout.ts`: summit mantle, then the celebration (congratulations card, confetti from `fx/confetti.ts`, camera orbit driven by `game.celebrateT`).
+- `game/save.ts`: the start screen shows only on a first visit (`seenIntro`, set when Start is pressed); after that a reload skips it and `restoreProgress()` puts you back where you left off (stance, clips on the solo wall, stats, checkpoint, clip wait), saved to localStorage about once a second while climbing, per wall. Reaching the top clears the save. Play-tests in a fresh browser context still see the start screen.
+- `game/topout.ts`: summit mantle, then the celebration (congratulations card, confetti from `fx/confetti.ts`, camera orbit driven by `game.celebrateT`). In a room the card shows the room standings instead (`standings()` in net/room.ts: finishers in the order they reached the top on this device, the rest by % of the climb and ledges passed; rendered live by `renderRoomWin()` in ui/roompanel.ts).
 - `input/pointer.ts`: touch (tap/drag/pinch), `rockHit` raycast, keyboard shortcuts. On a computer the game is keyboard-only: the canvas ignores the mouse (it only works the HTML buttons/menus). `input/keyboard.ts`: limb steering (arrows), clip marker, walking, looking around, +/- zoom.
 - `input/camera.ts`: follow camera, always on your own climber (in a room too; on the wide wall centred exactly on you); the shadow camera follows the focus.
 - `ui/hud.ts` (DOM overlay), `ui/markers.ts` (rings + placement marker), `fx/chalk.ts`.

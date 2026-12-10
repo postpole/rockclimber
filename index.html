@@ -48,7 +48,7 @@
       <button id="btnChalk" title="Chalk up (C)">Chalk up · <b id="chalkN">3</b><kbd>C</kbd></button>
       <div class="row2">
         <button id="btnLetGo" title="Take the selected hand off to shake out (X)" disabled>Let go<kbd>X</kbd></button>
-        <button id="btnClip" title="Place a clip (B)"><span id="clipTxt">Clip</span><kbd>B</kbd></button>
+        <button id="btnClip" title="Place a clip (B)"><span id="clipTxt">Clip bolt</span><kbd>B</kbd></button>
       </div>
     </div>
     <div id="limbPad">
@@ -228,8 +228,9 @@
 
 <div id="win" class="overlay celebrate hidden">
   <div class="card" style="text-align:center">
-    <h1>Congratulations!</h1>
-    <h2>You reached the top of the climb</h2>
+    <h1 id="winTitle">Congratulations!</h1>
+    <h2 id="winSub">You reached the top of the climb</h2>
+    <div id="winRoom" style="display:none"></div>
     <div class="winstats">
       <div><b id="wTime">0:00</b><span>TIME</span></div>
       <div><b id="wMoves">0</b><span>MOVES</span></div>

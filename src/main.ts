@@ -21,13 +21,14 @@ import { updateFall, startFall } from './game/fall';
 import { updateTopout } from './game/topout';
 import { updateMantle } from './game/mantle';
 import { updatePuffs } from './fx/chalk';
-import { initHUD, updateHUD } from './ui/hud';
+import { initHUD, updateHUD, toast } from './ui/hud';
 import { buildMarkers, updateMarkers } from './ui/markers';
 import { cam, updateCamera } from './input/camera';
 import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
 import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
 import { initRoom, updateRoom, room, ropeTargets } from './net/room';
 import { setupRoomPanel, updateRoomUI } from './ui/roompanel';
+import { seenIntro, restoreProgress, saveNow, updateSave } from './game/save';
 
 buildEnvironment();
 buildBolts(); // no pre-placed bolts: players place their own clips
@@ -47,6 +48,13 @@ setupKeyboardAim();
 setupRoomPanel();
 initRoom();
 resetGame();
+// been here before: no start screen, straight back where you left off (game/save.ts)
+if (seenIntro()) {
+  document.getElementById('title')!.classList.add('hidden');
+  game.state = 'climb';
+  if (restoreProgress()) setTimeout(() => toast('Welcome back! Carry on from where you left off', 'good'), 300);
+}
+addEventListener('pagehide', saveNow);
 buildClimbPose(body.P, currentContacts());
 
 /** Where the head looks: the limb being moved, the spot being previewed, or the selected limb. */
@@ -82,6 +90,7 @@ function frame() {
   updateEnvironment(dt, t);
   updateHUD(dt);
   updateRoomUI();
+  updateSave(dt);
 
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

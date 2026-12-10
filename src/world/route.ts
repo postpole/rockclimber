@@ -96,7 +96,8 @@ function buildFlatHolds() {
   }
   for (let x = -3 - WIDE; x <= 3.01 + WIDE; x += 0.25) addHold(x, 0.02, 'ground', surf(x, 0) + 0.32);
   buildGapLadders();
-  for (let x = -2.7 - WIDE; x <= 2.71 + WIDE; x += 0.3) addHold(x, SUMMIT + 0.1, 'top', lipFrontZ(x) - 0.12);
+  // the summit edge: just over the rounded top of the face (lipFrontZ = the face's top line)
+  for (let x = -2.7 - WIDE; x <= 2.71 + WIDE; x += 0.3) addHold(x, SUMMIT + 0.1, 'top', lipFrontZ(x) - 0.08);
 }
 
 /**

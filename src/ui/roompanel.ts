@@ -4,7 +4,7 @@
  * "You" (or your own number, or moving a limb) brings the camera back.
  */
 import { ROOM } from '../config';
-import { room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, playerName, slotColor, roomsAvailable, watch } from '../net/room';
+import { room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, playerName, slotColor, roomsAvailable, watch, standings } from '../net/room';
 import { view } from '../game/state';
 import { body } from '../climber/body';
 import { isCoarse } from '../core/math';
@@ -33,9 +33,37 @@ function renderList() {
     return `<button data-id="${p.id}" class="${on ? 'on' : ''}" title="${me ? 'Back to your climb' : 'Watch ' + esc(playerName(p.slot))}"><i style="background:${slotColor(p.slot)}"></i><span class="n">${me ? 'You' : esc(playerName(p.slot))}</span><span class="h">${where}</span><kbd>${p.slot + 1}</kbd></button>`;
   }).join('');
 }
+/** 1st, 2nd, 3rd, 4th */
+const ordinal = (n: number) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+const MEDAL = ['🥇', '🥈', '🥉'];
+let winT = 0, winWasOpen = false;
+/**
+ * The summit card in a room: instead of the solo "Congratulations!", your place among the room's climbers and where
+ * everyone else is (finished with their place, or % of the climb and ledges passed). Refreshed while it's open.
+ */
+function renderRoomWin() {
+  const box = $('winRoom'), inRoom = room.status === 'in' && room.remotes.size > 0;
+  box.style.display = inRoom ? '' : 'none';
+  if (!inRoom) { $('winTitle').textContent = 'Congratulations!'; $('winSub').textContent = 'You reached the top of the climb'; return; }
+  const rows = standings(), me = rows.find(r => r.you)!, n = rows.length;
+  $('winTitle').textContent = me.place === 1 ? 'First to the top! 🏆' : 'You reached the top!';
+  $('winSub').textContent = `${me.place ? ordinal(me.place) : '—'} of ${n} in ${room.name ? '“' + room.name + '”' : 'room ' + room.code}`;
+  box.innerHTML = rows.map(r => {
+    const status = r.topped ? `🏁 Reached the top` : `${r.pct}% up · ${r.ledges === 0 ? 'below ledge 1' : r.ledges === 1 ? 'past ledge 1' : 'past both ledges'}`;
+    const badge = r.topped ? (MEDAL[r.place - 1] ?? ordinal(r.place)) : '…';
+    return `<div class="wr${r.you ? ' me' : ''}"><span class="wb">${badge}</span><i style="background:${slotColor(r.slot)}"></i>`
+      + `<span class="wn">${r.you ? 'You' : esc(playerName(r.slot))}</span><span class="ws">${status}</span>`
+      + `<span class="wbar"><b style="width:${r.topped ? 100 : r.pct}%;background:${slotColor(r.slot)}"></b></span></div>`;
+  }).join('');
+}
+
 let shownWatch: string | null = null;
 /** Call every frame: keeps the list highlight and the "Watching …" banner in step with the camera. */
 export function updateRoomUI() {
+  // the summit card is open: keep the room standings on it fresh (4 times a second)
+  const winOpen = !$('win').classList.contains('hidden');
+  if (winOpen && (!winWasOpen || (winT = (winT + 1) % 15) === 0)) renderRoomWin(); // straight away when it opens
+  winWasOpen = winOpen;
   if (view.watch === shownWatch) return;
   shownWatch = view.watch;
   renderList();

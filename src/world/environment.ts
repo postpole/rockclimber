@@ -4,7 +4,7 @@ import { V, clamp, hash3, mulberry32, Y_AXIS } from '../core/math';
 import { SUMMIT, WIDE } from '../config';
 import { scene, camera, HORIZON } from '../render/stage';
 import { jitterGeo, faceColors, vcMat, flat, faceRockColor, rockColor } from '../render/materials';
-import { GX0, GS, GY0, GNX, GNY, GW, HZ, surf, groundH, LIP_CZ, LIP_R, lipFrontZ } from './terrain';
+import { GX0, GS, GY0, GNX, GNY, GW, HZ, surf, groundH, lipFrontZ, SUMMIT_EDGE, summitBackZ } from './terrain';
 
 export const env = {
   sky: null as THREE.Mesh | null,
@@ -90,22 +90,26 @@ export function buildEnvironment() {
     pillar.receiveShadow = true;
     scene.add(pillar);
 
-    // summit lip / plateau
-    let lg: THREE.BufferGeometry;
-    if (!WIDE) { lg = new THREE.CylinderGeometry(LIP_R, 11.0, 0.8, 22, 1); lg.translate(0, SUMMIT + 0.1 - 0.4, 0); }
-    else {
-      // wide (room) wall: a stadium, straight across the middle so its front matches lipFrontZ()
-      const sh = new THREE.Shape();
-      sh.absarc(WIDE, 0, LIP_R, -Math.PI / 2, Math.PI / 2, false);
-      sh.absarc(-WIDE, 0, LIP_R, Math.PI / 2, Math.PI * 1.5, false);
-      sh.closePath();
-      lg = new THREE.ExtrudeGeometry(sh, { depth: 0.8, bevelEnabled: false, curveSegments: 14 });
-      lg.rotateX(Math.PI / 2);                 // shape y -> world z (front), extrusion -> down
-      lg.translate(0, SUMMIT + 0.1, 0);
+    // summit plateau: starts exactly on the face's top edge (same grid columns, so no gap and no overhang), rolls
+    // over in a rounded edge (SUMMIT_EDGE) and runs back flat over the spire body
+    const cols = GNX + 1, rows: [number, number][] = [...SUMMIT_EDGE, [0.12, 1.2], [0.1, -1]]; // -1 = the back
+    const P: number[] = [];
+    for (let i = 0; i < cols; i++) {
+      const x = GX0 + i * GS, zf = HZ[GNY * GW + i], zb = Math.min(summitBackZ(x), zf - 1.5);
+      for (const [dy, back] of rows) {
+        const bump = back > 1 ? (hash3(x, 0, 7, 11) - 0.5) * 0.06 : 0; // a little unevenness on the plateau
+        P.push(x, SUMMIT + dy + bump, back < 0 ? zb : zf - back);
+      }
     }
-    jitterGeo(lg, 0.12, 31, (_x, y) => y > SUMMIT + 0.05);
-    lg.translate(0, 0, LIP_CZ);
-    lg = faceColors(lg, (cen, c) => { rockColor(cen, c, 5); if (cen.y > SUMMIT) c.offsetHSL(0, -0.05, 0.05); });
+    const idx: number[] = [], R = rows.length;
+    for (let i = 0; i < cols - 1; i++) for (let k = 0; k < R - 1; k++) {
+      const a = i * R + k, b = (i + 1) * R + k;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    let lg: THREE.BufferGeometry = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    lg.setIndex(idx);
+    lg = faceColors(lg, (cen, c) => { rockColor(cen, c, 5); if (cen.y > SUMMIT + 0.05) c.offsetHSL(0, -0.05, 0.05); });
     env.lip = new THREE.Mesh(lg, vcMat());
     env.lip.receiveShadow = true; env.lip.castShadow = true;
     scene.add(env.lip);

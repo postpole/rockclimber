@@ -24,6 +24,7 @@ import { stopConfetti } from '../fx/confetti';
 import { cam, recenterCamera } from './camera';
 import { steerLimbTo, placeLifted, isLifted, typing } from './keyboard';
 import { watchSlot } from '../ui/roompanel';
+import { markIntroSeen } from '../game/save';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
 
@@ -206,6 +207,7 @@ export function setupInput() {
   $('btnRestart').addEventListener('click', () => { if (game.state === 'title') return; startClimb(); toast('New attempt', 'good'); });
   $('btnStart').addEventListener('click', () => {
     $('title').classList.add('hidden');
+    markIntroSeen(); // from now on a reload goes straight into the game
     if (game.state === 'title') { startClimb(); cam.pos.set(0, 3, 9); }
   });
   $('btnAgain').addEventListener('click', () => { startClimb(); });

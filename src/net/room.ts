@@ -17,7 +17,7 @@
  * a second; other players are drawn with their own ClimberModel (their colour on helmet and shirt) and a name tag.
  */
 import * as THREE from 'three';
-import { ROOM, ROUTE, ROUTE_LEVEL, LANES } from '../config';
+import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT } from '../config';
 import { pose, POSE_KEYS, limbs, type Pose } from '../climber/body';
 import { createClimberModel, harnessPt, type ClimberModel } from '../climber/model';
 import { game, team, view } from '../game/state';
@@ -168,6 +168,7 @@ export function leaveRoom(announce = true, msg = '', reload = true) {
   const sock = ws; ws = null; pending = null; retries = 0;
   sock?.close();
   for (const id of [...room.remotes.keys()]) removeRemote(id);
+  finishedAt.clear();
   Object.assign(room, { status: 'off', code: '', name: '', myId: '', mySlot: 0 });
   team.on = false;
   const text = msg || (announce ? 'You left the room' : '');
@@ -254,6 +255,27 @@ function removeRemote(id: string) {
   room.remotes.delete(id);
   changed();
 }
+/** When each climber first reached the top, on this device's clock ('' = you): the order gives the places. */
+const finishedAt = new Map<string, number>();
+
+export interface Standing { id: string; slot: number; you: boolean; topped: boolean; place: number; pct: number; ledges: number }
+/**
+ * Everyone in the room for the summit card: climbers who reached the top first (in the order they got there), then the
+ * rest by height, with how far up they are (% of the climb) and how many ledges they've passed.
+ */
+export function standings(): Standing[] {
+  const rows: Standing[] = [];
+  const add = (id: string, slot: number, h: number, you: boolean) => {
+    const y = h + 0.88;
+    rows.push({ id, slot, you, topped: finishedAt.has(id), place: 0, pct: Math.max(0, Math.min(99, Math.round((h / (SUMMIT - 0.9)) * 100))), ledges: LEDGES.filter(L => y > L + 0.3).length });
+  };
+  add('', room.mySlot, myHeight(), true);
+  for (const r of room.remotes.values()) add(r.info.id, r.info.slot, r.info.height, false);
+  rows.sort((a, b) => (a.topped !== b.topped ? (a.topped ? -1 : 1) : a.topped ? finishedAt.get(a.id)! - finishedAt.get(b.id)! : b.pct - a.pct));
+  rows.forEach((r, i) => { if (r.topped) r.place = i + 1; });
+  return rows;
+}
+
 let listDirty = false;
 function updateRemote(id: string, s: Snap) {
   const r = room.remotes.get(id);
@@ -261,7 +283,10 @@ function updateRemote(id: string, s: Snap) {
   const first = !r.target;
   r.target = s.p; r.grip = s.g;
   if (first) { POSE_KEYS.forEach((k, i) => r.cur[k].set(s.p[i * 3] / 1000, s.p[i * 3 + 1] / 1000, s.p[i * 3 + 2] / 1000)); r.model.group.visible = r.label.visible = true; }
-  if (s.m === 'topout' && r.info.mode !== 'topout') toast(`${playerName(r.info.slot)} reached the top! 🎉`, 'good');
+  if (s.m === 'topout' && r.info.mode !== 'topout') {
+    if (!finishedAt.has(id)) finishedAt.set(id, performance.now());
+    toast(`${playerName(r.info.slot)} reached the top! 🎉`, 'good');
+  }
   Object.assign(r.info, { height: s.h, mode: s.m, falls: s.f, time: s.tm });
   listDirty = true;
 }
@@ -317,6 +342,8 @@ let sendT = 0, listT = 0, lastState = '';
 const _snap: Snap = { p: new Array(POSE_KEYS.length * 3).fill(0), g: 0, h: 0, m: '', f: 0, tm: 0 };
 export function updateRoom(dt: number) {
   if (room.status === 'in') {
+    // you reached the top: your place among the room's finishers
+    if (game.state === 'topout' && lastState !== 'topout' && !finishedAt.has('')) finishedAt.set('', performance.now());
     // you fell (not pulled by someone else): the rope pulls your team off
     if (game.state === 'falling' && lastState !== 'falling' && !fall.pulled) send({ t: 'fall' });
     sendT += dt;

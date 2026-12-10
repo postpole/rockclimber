@@ -120,12 +120,14 @@ export function groundH(x: number, z: number) {
     + smooth(8, 18, d) * 0.25 * noise2(x * 0.4, z * 0.4);
 }
 
-/* ---- summit lip: a disc whose front edge overhangs the top of the face slightly ---- */
-export const LIP_R = 11.25;
-export const LIP_CZ = (() => {
-  let zmax = -99;
-  for (let x = -3 - WIDE; x <= 3 + WIDE; x += 0.1) zmax = Math.max(zmax, surf(x, SUMMIT - 0.3));
-  return zmax + 0.12 - LIP_R;
-})();
-/** Front edge of the summit lip at x (a wide wall's lip is a stadium: straight across the middle 2·WIDE). */
-export function lipFrontZ(x: number) { const ax = Math.max(0, Math.abs(x) - WIDE); return LIP_CZ + Math.sqrt(LIP_R * LIP_R - ax * ax); }
+/* ---- summit: the plateau starts exactly at the top of the face (no overhanging lip) ---- */
+/**
+ * The summit edge at x: the face's own top line (the exact z of the rendered face at SUMMIT). The plateau in
+ * environment.ts starts flush with it and rolls over in a smooth rounded edge, so the top never sticks out past the
+ * face and climbers just reach up over the edge.
+ */
+export function lipFrontZ(x: number) { return surf(x, SUMMIT - 1e-4); }
+/** Rounded summit edge: (height above SUMMIT, distance back from the edge) from the face top to the flat plateau. */
+export const SUMMIT_EDGE: [number, number][] = [[0, 0], [0.045, 0.03], [0.08, 0.09], [0.1, 0.2]];
+/** Back of the plateau at x (over the spire body behind the face). */
+export function summitBackZ(x: number) { const ax = Math.max(0, Math.abs(x) - WIDE); return -11.6 - Math.sqrt(Math.max(0, 10.9 * 10.9 - ax * ax)); }

@@ -76,7 +76,7 @@ export function updateHUD(dt: number) {
   clip.classList.toggle('loading', loading);
   clip.classList.toggle('active', game.clipMode);
   clip.style.setProperty('--fill', (loading ? (1 - game.clipCooldown / CLIP.cooldown) * 100 : 100) + '%');
-  $('clipTxt').textContent = loading ? `Rope ${fmtWait(game.clipCooldown)}` : game.clipMode ? 'Cancel' : 'Clip';
+  $('clipTxt').textContent = loading ? `Rope ${fmtWait(game.clipCooldown)}` : game.clipMode ? 'Cancel' : 'Clip bolt';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#limbPad button')) b.classList.toggle('busy', !!limbs[b.dataset.l as LimbId].anim);
   $('vignette').style.opacity = String(game.state === 'climb' ? clamp((30 - Math.min(limbs.lh.grip, limbs.rh.grip)) / 30, 0, 1) : 0);
 
