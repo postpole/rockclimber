@@ -38,7 +38,8 @@ export function resetStats() {
 }
 
 /**
- * Arrow-key limb control. lx/ly is where the lifted limb is (wall coords, kept within reach), x/y the marker on it
- * (the same point once each frame is done), vx/vy its velocity, and p the limb point in 3D.
+ * The lifted limb, steered by the arrow keys or the mouse/finger (src says which). lx/ly is where it is (wall coords,
+ * kept within reach), x/y the marker on it (the same point once each frame is done), vx/vy its velocity (keys), and p
+ * the limb point in 3D.
  */
-export const kbAim = { active: false, limb: null as LimbId | null, x: 0, y: 0, vx: 0, vy: 0, lx: 0, ly: 0, p: V() };
+export const kbAim = { active: false, src: 'keys' as 'keys' | 'pointer', limb: null as LimbId | null, x: 0, y: 0, vx: 0, vy: 0, lx: 0, ly: 0, p: V() };

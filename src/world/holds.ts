@@ -1,7 +1,9 @@
 /**
  * Holds are natural rock features. Each shape has one "use" (which limbs it takes), so the rock can be read:
- *   chunky jugs & edges: hand or foot (either) · long bars: both hands (match-hands) · sharp crimps, pinches,
- *   slopers & pockets: hands only · flat wide chips: feet only · low rails: both feet (match-feet) · big horns: anything (shared).
+ *   Anything with a flat top a foot can stand on, a hand can grab too: chunky jugs, edges and flat chips: one hand or
+ *   one foot (either) · long bars, low rails and big horns: any two limbs (shared).
+ *   Hand-only holds have no top to stand on, and look it: crimps are thin flakes whose top slopes down, slopers are
+ *   rounded bulges sloping down, pinches are upright fins, pockets are finger holes.
  * Plus invisible "flat" holds for ledges (shared), the ground (match-feet) and the summit lip (match-hands).
  * Each hold knows exactly where a hand (grip) and a foot (step) go on it. The route itself is built in world/route.ts.
  */
@@ -21,8 +23,8 @@ export const HOLD_TYPES: Record<HoldType, { hand: number; foot: number }> = {
   sloper: { hand: 1.25, foot: 0.45 },
   pocket: { hand: 1.15, foot: 0.45 },
   pinch: { hand: 1.05, foot: 0.6 },
-  chip: { hand: 9, foot: 0.75 },
-  rail: { hand: 9, foot: 1.0 },
+  chip: { hand: 1.5, foot: 0.75 },
+  rail: { hand: 0.8, foot: 1.0 },
   horn: { hand: 0.75, foot: 0.9 },
   ledge: { hand: 0.3, foot: 1.0 },
   ground: { hand: 9, foot: 1.0 },
@@ -30,11 +32,12 @@ export const HOLD_TYPES: Record<HoldType, { hand: number; foot: number }> = {
 };
 /** The one use of each shape. */
 export const USE_OF: Record<HoldType, HoldUse> = {
-  jug: 'either', edge: 'either', bar: 'match-hands', crimp: 'hand', sloper: 'hand', pocket: 'hand', pinch: 'hand',
-  chip: 'foot', rail: 'match-feet', horn: 'shared', ledge: 'shared', ground: 'match-feet', top: 'match-hands',
+  jug: 'either', edge: 'either', chip: 'either', bar: 'shared', rail: 'shared', horn: 'shared',
+  crimp: 'hand', sloper: 'hand', pocket: 'hand', pinch: 'hand', ledge: 'shared', ground: 'match-feet', top: 'match-hands',
 };
 export const FLAT_TYPES = new Set<HoldType>(['ledge', 'ground', 'top']);
-export const handsCan = (h: Hold) => h.use !== 'foot' && h.use !== 'match-feet';
+/** Hands can hold everything except the ground; feet can't use hand-only holds or the summit lip. */
+export const handsCan = (h: Hold) => h.use !== 'match-feet';
 export const feetCan = (h: Hold) => h.use !== 'hand' && h.use !== 'match-hands';
 
 export const holds: Hold[] = [];
@@ -44,6 +47,8 @@ export const ledgeMeshes: THREE.Mesh[] = [];
 const holdMat = vcMat();
 const pocketMat = flat('#4a2010', { roughness: 1 });
 const _hb = new THREE.Matrix4();
+/** How far hand-only crimps and slopers tip their top down towards you (radians), so they don't look like a step. */
+const SLOPE_DOWN = 0.75;
 
 export function addHold(x: number, y: number, type: HoldType, zOverride?: number): Hold {
   const z = zOverride ?? surf(x, y);
@@ -60,35 +65,40 @@ export function addHold(x: number, y: number, type: HoldType, zOverride?: number
   const r = mulberry32(5000 + id * 7), k = 0.85 + r() * 0.35;
   let g: THREE.BufferGeometry, off: number, grip: number[], step: number[], chalk: number[], halfLen = 0;
   if (type === 'sloper') {
+    // hands only: a rounded bulge whose top rolls down towards you (nothing flat for a foot)
     const ry = 0.12 * k, rz = 0.072 * k;
-    g = new THREE.IcosahedronGeometry(0.16 * k, 1); g.scale(1.35, 0.75, 0.45);
-    off = 0.01; grip = [0, ry * 0.75 + 0.047, rz * 0.55]; step = [0, ry * 0.9 + 0.02, rz * 0.4]; chalk = [0, ry * 0.95, 0];
+    g = new THREE.IcosahedronGeometry(0.16 * k, 1); g.scale(1.35, 0.75, 0.55); g.rotateX(SLOPE_DOWN);
+    off = 0.01; grip = [0, ry * 0.7 + 0.047, rz * 0.75]; step = [0, ry * 0.9 + 0.02, rz * 0.4]; chalk = [0, ry * 0.85, rz * 0.4];
   } else if (type === 'pocket') {
     g = new THREE.CylinderGeometry(0.075 * k, 0.05 * k, 0.06, 8); g.rotateX(Math.PI / 2);
     off = -0.02; grip = [0, 0, 0.065]; step = [0, -0.01, 0.06]; chalk = [0, 0.07 * k, 0.012];
   } else if (type === 'bar') {
-    // match-hands: a long horizontal bar of rock, room for both hands
+    // shared: a long horizontal bar of rock, room for two limbs (both hands, both feet, or a hand and a foot)
     const L = 0.42 + r() * 0.08, rad = 0.05;
     g = new THREE.CylinderGeometry(rad, rad * 1.1, L, 6, 2); g.rotateZ(Math.PI / 2); g.scale(1, 1, 1.25);
     jitterGeo(g, 0.012, 300 + id);
     halfLen = L / 2 - 0.06; off = rad * 0.7;
     grip = [0, rad + 0.047, rad * 0.3]; step = [0, rad + 0.02, rad * 0.4]; chalk = [0, rad, 0];
   } else if (type === 'chip' || type === 'rail') {
-    // feet only: flat, wide and thin. Chips are small plates, rails are long low strips (both feet).
+    // flat, wide and thin. Chips are small plates (one hand or foot), rails are long strips (two limbs).
     const w = type === 'rail' ? 0.5 + r() * 0.08 : 0.2 * k, d = type === 'rail' ? 0.13 : 0.12;
     g = new THREE.CylinderGeometry(0.5, 0.56, 1, type === 'rail' ? 8 : 6, 1); g.scale(w, 0.032, d * 1.4);
     jitterGeo(g, 0.008, 300 + id);
     if (type === 'rail') halfLen = w / 2 - 0.08;
     off = d * 0.25; grip = [0, 0.016 + 0.047, d * 0.2]; step = [0, 0.016 + 0.02, d * 0.25]; chalk = [0, 0.016, 0];
   } else if (type === 'crimp' || type === 'pinch') {
-    // hands only: sharp, angular flakes
-    const [w, hh, d] = type === 'crimp' ? [0.17 * k, 0.045, 0.075] : [0.08, 0.22 * k, 0.11];
+    // hands only: a crimp is a thin, sharp flake tipped down towards you (fingertips hook its lip, a foot would
+    // slide off); a pinch is a narrow upright fin with a sharp top (squeeze it from the sides, nothing to stand on)
+    const [w, hh, d] = type === 'crimp' ? [0.18 * k, 0.05, 0.1] : [0.07, 0.24 * k, 0.1];
     g = new THREE.OctahedronGeometry(0.5, 0); g.scale(w, hh, d);
+    if (type === 'crimp') g.rotateX(SLOPE_DOWN);
     g.rotateY(r() * 0.5 - 0.25);
     off = d * 0.2;
-    if (type === 'pinch') { grip = [0, 0, d / 2 + 0.045]; step = [0, hh / 2 + 0.02, 0]; }
-    else { grip = [0, hh / 2 + 0.047, d * 0.15]; step = [0, hh / 2 + 0.02, d * 0.2]; }
-    chalk = [0, hh / 2, d * 0.05];
+    if (type === 'pinch') { grip = [0, 0, d / 2 + 0.045]; step = [0, hh / 2 + 0.02, 0]; chalk = [0, hh / 2, d * 0.05]; }
+    else {
+      const c = Math.cos(SLOPE_DOWN), s = Math.sin(SLOPE_DOWN); // the top ridge, after tipping down
+      grip = [0, (hh / 2) * c + 0.047, (hh / 2) * s + d * 0.15]; step = [0, hh / 2 + 0.02, d * 0.2]; chalk = [0, (hh / 2) * c, (hh / 2) * s];
+    }
   } else if (type === 'horn') {
     // shared crux: a big horn sticking up and out, room for a hand and a foot
     g = new THREE.ConeGeometry(0.1 * k, 0.24 * k, 5, 1); g.rotateX(-0.55); g.translate(0, 0.04, 0.05);
@@ -110,7 +120,9 @@ export function addHold(x: number, y: number, type: HoldType, zOverride?: number
   if (type !== 'pocket') {
     g = faceColors(g, (cen, c, _i, nn) => {
       faceRockColor(cen.x * 3 + x, cen.y * 3 + y, cen.z, nn.x, nn.y, nn.z, c, false);
-      if (nn.y > 0.45) c.lerp(RC.dust, 0.4);
+      // pale dusty tops mean "you can stand here"; hand-only holds never get them and stay darker, rounder or sharper
+      if (use === 'hand') c.lerp(RC.deep, 0.7);
+      else if (nn.y > 0.45) c.lerp(RC.dust, 0.4);
       if (nn.y < -0.4) c.lerp(RC.deep, 0.15);
     });
   } else g.scale(0.8 + r() * 0.5, 0.6 + r() * 0.4, 1);

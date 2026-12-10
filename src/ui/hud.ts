@@ -81,8 +81,8 @@ export function updateHUD(dt: number) {
       if (clipPreview.live && !clipPreview.ok) { warn = true; txt = '✕ ' + clipPreview.why; }
       else txt = clipPreview.live ? `${isCoarse ? 'Tap' : 'Click'} to clip here${isCoarse ? '' : ' (or Enter)'} · Esc to cancel` : `${isCoarse ? 'Tap' : 'Click'} the rock to place your clip · Esc to cancel`;
     } else if (sel) {
-      txt = `${limbs[sel].name}: ${isCoarse ? 'tap' : 'click'} the rock where you want to place it`;
-      if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : 'Click to place') : '✕ ' + preview.why; }
+      txt = isCoarse ? `${limbs[sel].name}: drag it, or tap the rock where it should go` : `${limbs[sel].name}: move the mouse to move it`;
+      if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : 'Click to place · right-click to put it back') : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
     } else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
     else txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';

@@ -94,7 +94,7 @@ export function walk(dir: number, dt: number) {
 
 /** Find a sensible four-point stance with the pelvis near height ty (used after a rope-caught fall). */
 export function findStanceNear(ty: number, cx: number) {
-  const rank: Record<string, number> = { bar: 0, jug: 0, horn: 0, ledge: 0, edge: 1, pinch: 1, pocket: 2, sloper: 2, crimp: 3 };
+  const rank: Record<string, number> = { bar: 0, jug: 0, horn: 0, ledge: 0, rail: 1, edge: 1, pinch: 1, pocket: 2, sloper: 2, chip: 3, crimp: 3 };
   const H = holds.filter(h => handsCan(h) && h.type !== 'top')
     .filter(h => h.y > ty + 0.75 && h.y < ty + 1.18 && Math.abs(h.x - cx) < 1.0)
     .sort((a, b) => ((rank[a.type] ?? 2) - (rank[b.type] ?? 2)) * 0.3 + Math.abs(a.x - cx) - Math.abs(b.x - cx));
@@ -143,18 +143,26 @@ function occupiedBy(h: Hold) {
  * Can this limb use this hold, given its category (Hold.use) and who's already on it?
  * Returns null when allowed, else the reason (shown on the red marker).
  */
+/** Why a foot can't use a hand-only hold (each shape shows it: no flat top to stand on). */
+const FOOT_NO: Partial<Record<Hold['type'], string>> = {
+  top: 'Get your hands over the lip first',
+  crimp: 'Too thin and sloping for a foot',
+  sloper: 'Too round for a foot: it would slide off',
+  pinch: 'Nothing to stand on: that fin is for pinching',
+  pocket: 'Too small for a foot: fingers only',
+};
 export function useRule(id: LimbId, h: Hold): string | null {
   const l = limbs[id], u = h.use;
-  if (l.hand && !handsCan(h)) return h.type === 'ground' ? "Hands can't hold the ground" : "That's a foothold: hands can't use it";
-  if (!l.hand && !feetCan(h)) return h.type === 'top' ? 'Get your hands over the lip first' : 'Hands only: too small for a foot';
+  if (l.hand && !handsCan(h)) return "Hands can't hold the ground";
+  if (!l.hand && !feetCan(h)) return FOOT_NO[h.type] ?? 'Nothing there to stand on';
   if (l.hold === h) return 'Already there';
   const occ = occupiedBy(h).filter(o => o !== id);
   if (!occ.length) return null;
   if (u === 'shared') return occ.length >= 2 ? 'No room for another limb' : null;
-  if (u === 'match-hands') return null;      // only hands can be on it, and both may share
-  if (u === 'match-feet') return null;       // only feet can be on it, and both may share
+  if (u === 'match-hands') return null;      // the summit lip: both hands
+  if (u === 'match-feet') return null;       // the ground: both feet
   if (u === 'either') return occ.some(o => limbs[o].hand !== l.hand) ? 'Hand and foot can\'t share that hold' : 'One limb at a time on that hold';
-  return u === 'hand' ? 'Only one hand fits on that hold' : 'Only one foot fits there';
+  return 'Only one hand fits on that hold';
 }
 
 /** Can this limb go to the spot the player picked? */

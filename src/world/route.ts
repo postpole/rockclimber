@@ -5,8 +5,8 @@
  *     that drifts with smooth noise, is pulled back to the centre, and threads each ledge's gap), each with a foot
  *     hold 0.9–1.3 m below.
  *  B. Categories along the spine by height: low = jugs/edges/bars and generous feet; mid = hand-only crimps and pockets,
- *     fewer feet; steep = match-hands bars (rests that still cost grip) over sparse feet; high = crimps, slopers,
- *     foot-only chips and rare shared "crux" horns. The ledge shelves are the two-hand slots for the mantle.
+ *     fewer feet; steep = bars (rests that still cost grip) over sparse feet; high = crimps, slopers,
+ *     small chips and rare shared "crux" horns. The ledge shelves are the two-hand slots for the mantle.
  *  C. Distractors: Poisson-disc fill (≥ 0.22 m apart), denser higher up, mixing in wrong categories and dead ends.
  *  D. Rhythm: every restSpacing metres a rest cluster (bar + rail); pump stretches in between.
  *  E. Validation (game/routecheck.ts) then plays the route with a greedy bot and adds helper holds where it gets stuck.

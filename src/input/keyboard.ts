@@ -1,4 +1,8 @@
 /**
+ * Steering the lifted limb, by keyboard or pointer. The same rules hold for both: the limb goes as far as the body can
+ * reach (sliding along the edge of its reach), and the placement marker stays on it. The mouse/finger steers it with
+ * steerLimbTo() from pointer.ts.
+ *
  * Keyboard limb control. Select a limb (Q/E hands, A/D feet), then move that hand/foot with the arrow keys.
  * Keys combine: Up+Left moves diagonally, Shift moves slowly for precise placement.
  * Enter or Space grabs/stands on what the limb is over; Esc puts it back. While placing a clip (B), the arrows move the
@@ -64,6 +68,51 @@ function followAim(id: LimbId) {
   kbAim.lx = rx + (kbAim.x - rx) * lo; kbAim.ly = ry + (kbAim.y - ry) * lo;
 }
 
+/** Lift the limb off its hold to steer it (if it isn't lifted already). */
+function startAim(id: LimbId) {
+  if (kbAim.active && kbAim.limb === id) return;
+  const l = limbs[id];
+  kbAim.active = true; kbAim.limb = id;
+  kbAim.x = kbAim.lx = l.eff.x; kbAim.y = kbAim.ly = l.eff.y; kbAim.vx = kbAim.vy = 0;
+  aimPoint(id, kbAim.lx, kbAim.ly, kbAim.p);
+}
+
+/**
+ * Move the lifted limb towards wall point tx/ty, as far as it can reach, and put the marker on it (white where it can
+ * grab or stand, red where it can't). Returns true if it got all the way there.
+ */
+function steer(id: LimbId, tx: number, ty: number) {
+  kbAim.x = clamp(tx, -10, 10);
+  kbAim.y = clamp(ty, -0.2, SUMMIT + 0.35);
+  const wx = kbAim.x, wy = kbAim.y;
+  followAim(id);
+  kbAim.x = kbAim.lx; kbAim.y = kbAim.ly;
+  const s = aimScreen();
+  const hit = rockHit(s.x, s.y);
+  preview.live = false;
+  if (hit) { showPreview(hit, evaluatePlacement(id, hit)); preview.live = true; }
+  aimPoint(id, kbAim.lx, kbAim.ly, kbAim.p);
+  return Math.hypot(kbAim.lx - wx, kbAim.ly - wy) < 0.01;
+}
+
+/** Pointer steering: lift the selected limb and move it towards wall point x/y (see steer()). */
+export function steerLimbTo(id: LimbId, x: number, y: number) {
+  if (game.state !== 'climb' || limbs[id].anim) return false;
+  startAim(id);
+  kbAim.src = 'pointer';
+  return steer(id, x, y);
+}
+
+/** Is this limb lifted and being steered? */
+export const isLifted = (id: LimbId) => kbAim.active && kbAim.limb === id && !limbs[id].anim;
+
+/** Grab / stand on whatever is under the lifted limb (exactly what the marker shows). */
+export function placeLifted(id: LimbId) {
+  if (!isLifted(id)) return;
+  const s = aimScreen();
+  placeAt(id, s.x, s.y);
+}
+
 function releaseFocusedButton() {
   const a = document.activeElement as HTMLElement | null;
   if (a && a.tagName === 'BUTTON') a.blur(); // so Space/Enter don't also press a HUD button
@@ -78,9 +127,8 @@ export function setupKeyboardAim() {
       e.preventDefault(); releaseFocusedButton();
       if (e.repeat) return;
       if (game.clipMode) { placeClip(clipPreview.x, clipPreview.y); return; }
-      if (!kbAim.active || !game.selected) return;
-      const s = aimScreen();
-      placeAt(game.selected, s.x, s.y);
+      if (!game.selected) return;
+      placeLifted(game.selected);
     }
   });
   addEventListener('keyup', e => {
@@ -132,14 +180,10 @@ export function updateKeyboardAim(dt: number) {
   }
   stopWalk();
 
-  const l = limbs[id];
   if (kbAim.limb !== id) kbAim.active = false; // selection changed
-  if (moving && !kbAim.active) {
-    kbAim.active = true; kbAim.limb = id;
-    kbAim.x = kbAim.lx = l.eff.x; kbAim.y = kbAim.ly = l.eff.y; kbAim.vx = kbAim.vy = 0;
-    aimPoint(id, kbAim.lx, kbAim.ly, kbAim.p);
-  }
-  if (!kbAim.active) return;
+  if (moving && kbAim.src !== 'keys') { kbAim.src = 'keys'; kbAim.vx = kbAim.vy = 0; } // the keys take over from the mouse
+  if (moving) startAim(id);
+  if (!kbAim.active || kbAim.src !== 'keys') return; // not lifted, or the mouse/finger is steering it (pointer.ts)
 
   // Smooth velocity towards the direction of the held keys (diagonals normalised).
   const len = Math.hypot(dx, dy) || 1, sp = held.fine ? KEYAIM.fineSpeed : KEYAIM.speed;
@@ -150,19 +194,6 @@ export function updateKeyboardAim(dt: number) {
   // Push the limb by the keys; it goes as far as the body can reach and slides along the edge of its reach.
   // The marker stays on the limb (inside its yellow ring): white where it can grab, red where it can't.
   const ox = kbAim.lx, oy = kbAim.ly;
-  kbAim.x = clamp(kbAim.lx + kbAim.vx * dt, -10, 10);
-  kbAim.y = clamp(kbAim.ly + kbAim.vy * dt, -0.2, SUMMIT + 0.35);
-  followAim(id);
-  kbAim.x = kbAim.lx; kbAim.y = kbAim.ly;
+  steer(id, kbAim.lx + kbAim.vx * dt, kbAim.ly + kbAim.vy * dt);
   if (dt > 0 && moving) { kbAim.vx = (kbAim.lx - ox) / dt; kbAim.vy = (kbAim.ly - oy) / dt; } // no speed builds up against the edge
-
-  const s = aimScreen();
-  const hit = rockHit(s.x, s.y);
-  preview.live = false;
-  if (hit) {
-    const ev = evaluatePlacement(id, hit);
-    showPreview(hit, ev);
-    preview.live = true;
-  }
-  aimPoint(id, kbAim.lx, kbAim.ly, kbAim.p);
 }

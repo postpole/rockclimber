@@ -81,6 +81,6 @@ frame();
 
 // Debug/test hook (used by automated play-tests). Safe to remove for release.
 (window as any).__game = {
-  camera, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, botMove: bestMove, holds, body, pose, bolts, cam,
+  camera, renderer, scene, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, botMove: bestMove, holds, body, pose, bolts, cam,
   select, tryMove, evaluatePlacement, useRule, rockHit, placeAt, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
 };
