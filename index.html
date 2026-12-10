@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#f6d2ae">
 <link rel="icon" href="data:,">
-<title>Ochre Spire — Low-Poly Climbing</title>
+<title>Rockclimber</title>
 <meta name="claude:search" content="A 3D low-poly rock climbing game built with three.js. The player taps a hand or foot, then taps the rock to place it, climbing a tall orange rock spire with grip fatigue, balance, rope falls and ledges. Flat-shaded scenery with pine trees and mountains, playable on desktop and mobile. Also known as a bouldering or climbing simulator.">
-<meta name="description" content="A low-poly rock climbing game for desktop and mobile browsers. Place each hand and foot yourself and climb the Ochre Spire.">
+<meta name="description" content="A low-poly rock climbing game for desktop and mobile browsers. Place each hand and foot yourself and climb to the summit.">
 </head>
 <body>
 <div id="app"></div>
@@ -58,20 +58,140 @@
 <div id="fade"></div>
 
 <div id="title" class="overlay">
-  <div class="card">
-    <h1>OCHRE SPIRE</h1>
-    <h2>A low-poly climbing game</h2>
-    <ul>
-      <li><b>Pick a limb</b>: tap a hand or foot on your climber, or use the L/R buttons.</li>
-      <li><b>Place it anywhere</b>: the hand or foot follows your mouse (or drag it with your finger) as far as it can reach, and the marker stays on it. Click or let go to grab or stand there; on a phone you can also tap the spot. You choose the spot. The marker turns <b style="color:#ff6b5f">red</b> if the limb can't grip or stand where it is. Right-click or Esc puts it back.</li>
-      <li><b>Read the rock</b>: the shape tells you which limbs fit. Anything with a flat top takes a hand or a foot: chunky jugs, edges and flat chips take one limb; long bars, rails and big horns take two. Hands only: thin flakes tipped down, round slopers, upright pinch fins and finger pockets (nothing to stand on). Cracks hide good edges.</li>
-      <li><b>Don't fall</b>: keep at least one hand on the rock unless you're standing on a ledge or the ground.</li>
-      <li><b>Use your feet</b>: feet below your hips take weight off your arms. Overhangs put it back on them.</li>
-      <li><b>Watch your grip</b>: small holds and bad balance pump you out. Easy holds with good feet let a hand recover slowly. Select a hand and Let go (X) to shake it out faster, rest on ledges, or chalk up.</li>
-      <li><b>Ledges are checkpoints</b>: each ledge has a gap in the middle you can climb straight through, or grab a shelf with both hands from below and you'll pull yourself up onto it. On the ground or a ledge, walk left and right with ← →.</li>
-      <li><b>Place your own clips</b>: press B (or Clip) and a cyan clip marker appears. Put it on the rock within arm's reach and click, tap or press Enter. If you fall, the rope catches you at your last clip and you start again from where you clipped. After each clip you have to wait 2 minutes before you can place the next one, so choose where you clip. Top out over the lip at 24 m.</li>
-    </ul>
-    <div class="keys">Keys: Q / E select left / right hand · A / D select left / right foot · arrows move the selected hand/foot (combine for diagonals, hold Shift for fine moves) · Enter/Space grab/stand · Esc put it back · X let go of the selected hand to shake out · B place a clip (arrows + Enter, or click) · ← → walk along the ground or a ledge (no limb selected) · arrows look around when no limb is selected · C chalk · R recenter · Esc deselect · drag empty space to look around · scroll or pinch to zoom</div>
+  <div class="card howto">
+    <h1>ROCKCLIMBER</h1>
+    <h2><svg class="flag" viewBox="0 0 12 14" aria-hidden="true"><path d="M2 1v13" stroke="#fff" stroke-width="1.6"/><path d="M3 1h8l-2 3 2 3H3z" fill="#ff9a3c"/></svg> Climb 24 m to the summit</h2>
+
+    <!-- shared pieces for the pictures -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <g id="rk"><rect width="120" height="72" rx="10" fill="#b9582a"/><path d="M0 10Q0 0 10 0H74L38 44Z" fill="#c8692f"/><path d="M120 62Q120 72 110 72H48L92 26Z" fill="#a44a1f"/><path d="M74 0L92 26 38 44Z" fill="#bf5f2b"/></g>
+        <g id="jug"><path d="M-8 1Q-8-4 0-4Q8-4 8 1L5 4H-5Z" fill="#d48140"/><path d="M-8 1Q-8-4 0-4Q8-4 8 1Z" fill="#f2b887"/></g>
+        <g id="dark"><path d="M-7-1L6-4 7 2-5 5Z" fill="#4a1e0c"/><path d="M-7-1L6-4 7-1Z" fill="#6f2d12"/></g>
+      </defs>
+    </svg>
+
+    <div class="tiles">
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Tap a hand or foot on the climber to select it">
+          <use href="#rk"/>
+          <use href="#jug" x="44" y="13"/><use href="#jug" x="76" y="13"/><use href="#jug" x="50" y="64"/><use href="#jug" x="70" y="64"/>
+          <g class="fig"><circle cx="60" cy="19" r="5.5"/><path d="M60 24V42M60 27L48 18 44 11M60 27L72 18 76 11M60 42L52 52 50 61M60 42L68 52 70 61"/></g>
+          <circle class="sel pulse" cx="76" cy="11" r="6.5"/>
+          <text x="86" y="34" font-size="15">👆</text>
+        </svg>
+        <figcaption><b>Tap</b> a hand or foot</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Move the selected hand to a new hold inside its reach; holds outside the reach circle can't be reached">
+          <use href="#rk"/>
+          <circle cx="50" cy="32" r="28" fill="rgba(255,255,255,.1)" stroke="#fff" stroke-opacity=".6" stroke-dasharray="3 3"/>
+          <use href="#jug" x="36" y="17"/><use href="#jug" x="43" y="66"/><use href="#jug" x="58" y="66"/>
+          <use href="#jug" x="75" y="44"/><use href="#jug" x="69" y="15"/>
+          <g opacity=".6"><use href="#jug" x="106" y="15"/></g>
+          <path d="M100 7l12 12M112 7l-12 12" class="no" stroke-width="2.5"/>
+          <path d="M50 32L63 40 75 42" fill="none" stroke="#1d1a1f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".45"/>
+          <circle cx="75" cy="42" r="6" fill="none" stroke="#ffe066" stroke-width="2" stroke-dasharray="2.5 2.5" opacity=".8"/>
+          <g class="fig"><circle cx="50" cy="23" r="5.5"/><path d="M50 28V46M50 31L40 24 36 16M50 46L44 56 43 63M50 46L57 56 58 63M50 31L61 27 69 14"/></g>
+          <path d="M82 40Q90 28 76 16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M73 21l3-6 6 2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle class="sel pulse" cx="69" cy="14" r="6"/>
+        </svg>
+        <figcaption><b>Move</b> it to a hold within reach</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="A white marker means the limb can grab there, red means it can't">
+          <use href="#rk"/>
+          <use href="#jug" x="34" y="34"/>
+          <circle cx="34" cy="33" r="10" fill="none" stroke="#fff" stroke-width="3.5"/><circle cx="34" cy="33" r="3" fill="#fff"/>
+          <circle cx="86" cy="33" r="10" fill="none" stroke="#ff3b30" stroke-width="3.5"/><circle cx="86" cy="33" r="3" fill="#ff3b30"/>
+          <path d="M28 57l4 4 8-8" class="ok"/>
+          <path d="M81 53l10 9M91 53l-10 9" class="no"/>
+        </svg>
+        <figcaption><b>White</b> grab · <b class="r">red</b> can't</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Holds with a pale top take a hand or a foot; dark holds are for hands only">
+          <use href="#rk"/>
+          <path d="M60 8V64" stroke="#fff" stroke-opacity=".25" stroke-dasharray="3 3"/>
+          <g transform="translate(30 46) scale(2)"><use href="#jug"/></g>
+          <g transform="translate(90 46) scale(2)"><use href="#dark"/></g>
+          <text x="30" y="26" font-size="14" text-anchor="middle">🖐️🦶</text>
+          <text x="90" y="26" font-size="14" text-anchor="middle">🖐️<tspan opacity=".35">🦶</tspan></text>
+          <path d="M98 14l14 14" class="no" stroke-width="2.5"/>
+        </svg>
+        <figcaption><b>Pale top</b> hand or foot · <b>dark</b> hands only</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Always keep at least one hand on the rock, or you fall">
+          <use href="#rk"/>
+          <use href="#jug" x="42" y="12"/>
+          <g class="fig"><circle cx="25" cy="27" r="5"/><path d="M30 32V48M30 34L42 13M30 34L22 42M30 48L24 60M30 48L36 60"/></g>
+          <circle cx="42" cy="12" r="6" fill="none" stroke="#5be39a" stroke-width="2.5"/>
+          <g class="fig" transform="rotate(28 90 40)"><circle cx="90" cy="27" r="5"/><path d="M90 32V48M90 35L80 30M90 35L100 30M90 48L84 60M90 48L96 60"/></g>
+          <path d="M74 18v8M106 22v8M80 10v6" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M44 62l4 4 8-8" class="ok"/><path d="M100 57l9 9M109 57l-9 9" class="no"/>
+        </svg>
+        <figcaption><b>Keep a hand on</b> the rock</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Feet below your hips take weight off your arms and save your grip. Chalk up to recover.">
+          <use href="#rk"/>
+          <use href="#jug" x="30" y="9"/><use href="#jug" x="52" y="9"/><use href="#jug" x="33" y="63"/><use href="#jug" x="49" y="63"/>
+          <g class="fig"><circle cx="41" cy="18" r="5"/><path d="M41 23V40M41 26L30 9M41 26L52 9M41 40L33 62M41 40L49 62"/></g>
+          <rect x="74" y="10" width="34" height="7" rx="3.5" fill="rgba(0,0,0,.35)"/><rect x="74" y="10" width="28" height="7" rx="3.5" fill="#5be39a"/>
+          <text x="91" y="30" font-size="8" fill="#fff" text-anchor="middle" opacity=".85">GRIP</text>
+          <path d="M82 40h18l-2 22H84z" fill="#f4efe6"/><path d="M82 40h18v4H82z" fill="#2b2b33"/><circle cx="91" cy="52" r="3" fill="#d9d2c4"/>
+        </svg>
+        <figcaption><b>Feet</b> save your grip · <b>chalk</b> helps</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Ledges are checkpoints. Each has a gap in the middle to climb through.">
+          <use href="#rk"/>
+          <path d="M6 40H50L46 48H8Z" fill="#d48140"/><path d="M6 40H50L48 36H8Z" fill="#f2b887"/>
+          <path d="M70 40H114L112 48H74Z" fill="#d48140"/><path d="M70 40H114L112 36H72Z" fill="#f2b887"/>
+          <path d="M24 36V16" stroke="#fff" stroke-width="2"/><path d="M25 16h14l-4 5 4 5H25z" fill="#5be39a"/>
+          <path d="M60 64V22" stroke="#fff" stroke-width="2" stroke-dasharray="3 3" opacity=".75"/><path d="M54 26l6-8 6 8" fill="none" stroke="#fff" stroke-width="2" opacity=".75"/>
+        </svg>
+        <figcaption><b>Ledges</b> are checkpoints</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Place a clip so the rope catches your falls. One clip every 2 minutes.">
+          <use href="#rk"/>
+          <circle cx="42" cy="22" r="4" fill="#9aa0a6" stroke="#5f6469" stroke-width="1.5"/>
+          <rect x="39" y="26" width="6" height="14" rx="3" fill="#ffb02e"/>
+          <path d="M42 40c0 4 0 5 0 5" stroke="#9aa0a6" stroke-width="3"/>
+          <path d="M42 45C40 60 28 66 10 72M42 45C48 55 66 58 78 72" fill="none" stroke="#2fd1c5" stroke-width="2.5"/>
+          <circle cx="42" cy="22" r="10" fill="none" stroke="#4fd8ff" stroke-width="2.5" class="pulse"/>
+          <rect x="72" y="12" width="38" height="20" rx="10" fill="rgba(0,0,0,.45)"/>
+          <text x="91" y="26" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">⏱ 2:00</text>
+        </svg>
+        <figcaption><b>Clip</b> the rope · 1 per 2 min</figcaption>
+      </figure>
+    </div>
+
+    <div class="keys">
+      <div class="krow">
+        <span><kbd>Q</kbd> Left hand</span>
+        <span><kbd>E</kbd> Right hand</span>
+        <span><kbd>A</kbd> Left foot</span>
+        <span><kbd>D</kbd> Right foot</span>
+        <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Move</span>
+      </div>
+      <div class="krow">
+        <span><kbd>Enter</kbd> Grab</span>
+        <span><kbd>Esc</kbd> Put back</span>
+        <span><kbd>B</kbd> Clip</span>
+        <span><kbd>C</kbd> Chalk</span>
+        <span><kbd>X</kbd> Shake out</span>
+      </div>
+    </div>
     <button class="big" id="btnStart">Start climbing</button>
   </div>
 </div>
@@ -79,7 +199,7 @@
 <div id="win" class="overlay celebrate hidden">
   <div class="card" style="text-align:center">
     <h1>Congratulations!</h1>
-    <h2>You reached the top of the Ochre Spire</h2>
+    <h2>You reached the top of the climb</h2>
     <div class="winstats">
       <div><b id="wTime">0:00</b><span>TIME</span></div>
       <div><b id="wMoves">0</b><span>MOVES</span></div>

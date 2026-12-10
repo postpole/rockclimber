@@ -1,5 +1,5 @@
 /**
- * Ochre Spire: entry point. Builds the world, then runs the game loop.
+ * Rockclimber: entry point. Builds the world, then runs the game loop.
  *
  * Loop order each frame: game state update -> pose -> model + rope -> camera -> markers/HUD -> render.
  */

@@ -1,4 +1,4 @@
-# Ochre Spire
+# Rockclimber
 
 A low-poly rock climbing game for desktop and mobile browsers, built with [three.js](https://threejs.org), TypeScript and Vite.
 

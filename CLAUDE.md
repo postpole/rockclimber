@@ -1,4 +1,4 @@
-# Ochre Spire: guide for Claude Code
+# Rockclimber: guide for Claude Code
 
 Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeScript, Vite. No backend.
 
