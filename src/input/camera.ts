@@ -6,6 +6,7 @@ import { surf, groundH } from '../world/terrain';
 import { body } from '../climber/body';
 import { game, team } from '../game/state';
 import { routeStart } from '../world/route';
+import { watchedPelvis } from '../net/room';
 import { fall } from '../game/fall';
 
 /** yaw/look/zoom are player-controlled offsets; focus/pos are smoothed. */
@@ -28,7 +29,8 @@ export function updateCamera(dt: number, t: number) {
     cam.focus.lerp(_f.set(fx, 7 + Math.sin(t * 0.15) * 3, 0), 1 - Math.exp(-dt * 2));
     cam.pos.lerp(_want.set(cam.focus.x + Math.sin(yaw) * dist, cam.focus.y + 1, cam.focus.z + Math.cos(yaw) * dist), 1 - Math.exp(-dt * 2));
   } else {
-    const src = game.state === 'falling' && fall.rag ? fall.rag.p.pelvis : body.P;
+    // whoever you're watching in the room's player list, else yourself
+    const src = watchedPelvis() ?? (game.state === 'falling' && fall.rag ? fall.rag.p.pelvis : body.P);
     // always your own climber (in a room too, wherever the others are); on the wide room wall exactly centred on you,
     // solo slightly pulled towards the middle of the wall
     _f.set(src.x * (LANES > 1 ? 1 : 0.85), src.y + 0.75 + cam.look, Math.max(src.z, surf(src.x, src.y + cam.look) + 0.2));

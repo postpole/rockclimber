@@ -23,6 +23,7 @@ import { FLAT_TYPES } from '../world/holds';
 import { stopConfetti } from '../fx/confetti';
 import { cam, recenterCamera } from './camera';
 import { steerLimbTo, placeLifted, isLifted, typing } from './keyboard';
+import { watchSlot } from '../ui/roompanel';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
 
@@ -220,6 +221,7 @@ export function setupInput() {
     else if ((e.key === 'b' || e.key === 'B') && !e.repeat) toggleClipMode();
     else if (e.key === 'r' || e.key === 'R') recenterCamera();
     else if (e.key === 'h' || e.key === 'H') $('btnHelp').click();
+    else if (e.key >= '1' && e.key <= '4' && !e.repeat) watchSlot(Number(e.key) - 1); // room: watch climber N (yours = back to you)
     else if (e.key === '+' || e.key === '=') cam.zoom = clamp(cam.zoom / 1.12, 0.45, 2.6); // zoom in
     else if (e.key === '-' || e.key === '_') cam.zoom = clamp(cam.zoom * 1.12, 0.45, 2.6); // zoom out
   });

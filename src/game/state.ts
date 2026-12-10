@@ -30,6 +30,9 @@ export const game = {
 /** In a room: the team shares one rope (clips, clip wait, falls). mySlot = your lane. Set by net/room.ts. */
 export const team = { on: false, mySlot: 0 };
 
+/** Whose climb the camera shows: null = yours, else a room player's id (picked in the room's player list). */
+export const view = { watch: null as string | null };
+
 /** The clip marker while placing a clip: cyan when the spot works, red when it doesn't. */
 export const clipPreview = { live: false, ok: false, point: V(), why: '', x: 0, y: 0, kb: false };
 

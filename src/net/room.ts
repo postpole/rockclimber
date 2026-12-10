@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { ROOM, ROUTE, ROUTE_LEVEL, LANES } from '../config';
 import { pose, POSE_KEYS, limbs, type Pose } from '../climber/body';
 import { createClimberModel, harnessPt, type ClimberModel } from '../climber/model';
-import { game, team } from '../game/state';
+import { game, team, view } from '../game/state';
 import { standOn, standingOn, addTeamClip, clipListeners } from '../game/rules';
 import { startFall, fall } from '../game/fall';
 import { bolts } from '../world/bolts';
@@ -248,6 +248,7 @@ function addRemote(info: PlayerInfo) {
 function removeRemote(id: string) {
   const r = room.remotes.get(id);
   if (!r) return;
+  if (view.watch === id) view.watch = null; // you were watching them: back to you
   r.model.dispose();
   scene.remove(r.label); r.label.material.map?.dispose(); r.label.material.dispose();
   room.remotes.delete(id);
@@ -282,6 +283,16 @@ function drawLabel(r: Remote) {
   r.label.material.map = tex; r.label.material.needsUpdate = true;
   r.label.scale.set(0.32 * (w / h), 0.32, 1);
 }
+
+/** The climber you're watching (from the player list): their hips, for the camera. null = watching yourself. */
+export function watchedPelvis(): THREE.Vector3 | null {
+  if (!view.watch) return null;
+  const r = room.remotes.get(view.watch);
+  if (!r || !r.target) { view.watch = null; return null; }
+  return r.cur.pelvis;
+}
+/** Watch a room player (null = yourself). */
+export function watch(id: string | null) { view.watch = id && room.remotes.has(id) ? id : null; }
 
 /* ---- the team rope ---- */
 const _team: THREE.Vector3[] = [];

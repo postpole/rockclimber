@@ -1,6 +1,13 @@
-/** The Create Room button (top right) and its panel: create a named room, join with a code, share the code/link, see who's in. */
+/**
+ * The Create Room button (top right) and its panel: create a named room, join with a code, share the code/link, see
+ * who's in. In a room, the climbers list under it: pick a climber (click/tap, or keys 1–4) to watch their climb;
+ * "You" (or your own number, or moving a limb) brings the camera back.
+ */
 import { ROOM } from '../config';
-import { room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, playerName, slotColor, roomsAvailable } from '../net/room';
+import { room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, playerName, slotColor, roomsAvailable, watch } from '../net/room';
+import { view } from '../game/state';
+import { body } from '../climber/body';
+import { isCoarse } from '../core/math';
 import { $, toast } from './hud';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -13,7 +20,40 @@ async function copy(text: string, what: string) {
   }
 }
 
+/** The climbers list (right side): everyone in the room by lane, with their height; the one you're watching is lit. */
+function renderList() {
+  const list = $('roomList'), inRoom = room.status === 'in';
+  list.style.display = inRoom ? '' : 'none';
+  if (!inRoom) return;
+  const rows = [{ id: '', slot: room.mySlot, h: Math.max(0, body.P.y - 0.88), mode: '' }, ...[...room.remotes.values()].map(r => ({ id: r.info.id, slot: r.info.slot, h: r.info.height, mode: r.info.mode }))]
+    .sort((a, b) => a.slot - b.slot);
+  $('roomListRows').innerHTML = rows.map(p => {
+    const me = !p.id, on = (view.watch ?? '') === p.id;
+    const where = p.mode === 'topout' ? '🏁' : p.mode === 'title' ? '…' : `${p.h.toFixed(1)} m`;
+    return `<button data-id="${p.id}" class="${on ? 'on' : ''}" title="${me ? 'Back to your climb' : 'Watch ' + esc(playerName(p.slot))}"><i style="background:${slotColor(p.slot)}"></i><span class="n">${me ? 'You' : esc(playerName(p.slot))}</span><span class="h">${where}</span><kbd>${p.slot + 1}</kbd></button>`;
+  }).join('');
+}
+let shownWatch: string | null = null;
+/** Call every frame: keeps the list highlight and the "Watching …" banner in step with the camera. */
+export function updateRoomUI() {
+  if (view.watch === shownWatch) return;
+  shownWatch = view.watch;
+  renderList();
+  const b = $('watchBanner'), r = view.watch ? room.remotes.get(view.watch) : null;
+  b.style.display = r ? '' : 'none';
+  $('hint').style.visibility = r ? 'hidden' : ''; // the hint is about your own climb
+  if (r) b.innerHTML = `👁 Watching <b style="color:${slotColor(r.info.slot)}">${esc(playerName(r.info.slot))}</b><button id="btnBackToMe">Back to me${isCoarse ? '' : ` (${room.mySlot + 1})`}</button>`;
+}
+/** Watch the climber in lane `slot` (your own lane = back to you). */
+export function watchSlot(slot: number) {
+  if (room.status !== 'in') return;
+  if (slot === room.mySlot) { watch(null); return; }
+  const r = [...room.remotes.values()].find(x => x.info.slot === slot);
+  if (r) watch(r.info.id);
+}
+
 function render() {
+  renderList();
   const s = room.status, inRoom = s === 'in';
   show('roomOff', s === 'off'); show('roomBusy', s === 'connecting'); show('roomOn', inRoom);
   $('roomBusy').textContent = room.code ? `Joining room ${room.code}…` : 'Setting up the room wall…';
@@ -61,6 +101,11 @@ export function setupRoomPanel() {
   $('btnLeaveRoom').addEventListener('click', () => leaveRoom());
   addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.classList.contains('hidden')) { close(); e.stopImmediatePropagation(); } }, true);
   onRoomChange(render);
+  $('roomListRows').addEventListener('click', e => {
+    const btn = (e.target as HTMLElement).closest('button');
+    if (btn) { watch(btn.dataset.id || null); btn.blur(); }
+  });
+  $('watchBanner').addEventListener('click', e => { if ((e.target as HTMLElement).id === 'btnBackToMe') watch(null); });
   render();
   // just created a room from the solo wall (the page reloaded onto the room wall): show its code straight away
   if (new URLSearchParams(location.search).has('create')) open();

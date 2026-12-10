@@ -10,7 +10,7 @@ import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMar
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim, clipPreview, team } from './state';
+import { game, preview, resetStats, kbAim, clipPreview, team, view } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
@@ -132,6 +132,7 @@ export function resetGame() {
 
 /* ---- selection & placement ---- */
 export function select(id: LimbId | null) {
+  if (id) view.watch = null; // moving a limb: the camera comes back to you
   game.selected = id;
   preview.live = false;
   syncLimbButtons(id);
@@ -253,6 +254,7 @@ export function toggleClipMode(on = !game.clipMode) {
   if (game.state !== 'climb') { game.clipMode = false; return; }
   if (on && game.clipCooldown > 0) { toast(`Next clip in ${fmtWait(game.clipCooldown)}`, 'bad'); return; }
   game.clipMode = on;
+  if (on) view.watch = null;
   clipPreview.live = false;
   if (on) {
     select(null);

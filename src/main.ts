@@ -27,7 +27,7 @@ import { cam, updateCamera } from './input/camera';
 import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
 import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
 import { initRoom, updateRoom, room, ropeTargets } from './net/room';
-import { setupRoomPanel } from './ui/roompanel';
+import { setupRoomPanel, updateRoomUI } from './ui/roompanel';
 
 buildEnvironment();
 buildBolts(); // no pre-placed bolts: players place their own clips
@@ -81,6 +81,7 @@ function frame() {
   updatePuffs(dt);
   updateEnvironment(dt, t);
   updateHUD(dt);
+  updateRoomUI();
 
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
