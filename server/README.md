@@ -1,160 +1,160 @@
 # Rockclimber: hosting guide
 
-The game is split across two places:
+Everything players use is served from **one AWS Lightsail server**. GitHub builds the game on every push:
 
 | What | Where | Address (example) |
 |---|---|---|
-| The game (HTML, JS, CSS) for everyone | **GitHub Pages** (free) | `https://yourdomain.com`, `https://www.yourdomain.com` |
-| Rooms (climbing together) | **AWS Lightsail** (this folder) | `wss://rooms.yourdomain.com` |
+| The website (the game, solo play) | **Lightsail** (Caddy serves the files) | `https://www.yourdomain.com` (`yourdomain.com` redirects there) |
+| Rooms (climbing together) | **Lightsail** (the room server in this folder) | `wss://rooms.yourdomain.com` |
+| Building the game | **GitHub Actions**, on every push to `main` | publishes the build to the `site` branch |
+| Backup copy of the website | **GitHub Pages** | `https://postpole.github.io/rockclimber/` |
+
+How updates reach players: push to `main` → GitHub builds the game and publishes it to the `site` branch → the
+Lightsail server checks that branch every minute and switches to the new build. Nothing to do by hand.
+
+Caddy (the web server on Lightsail) gets free HTTPS certificates from Let's Encrypt by itself, within seconds of a
+domain pointing at the server, and renews them automatically.
 
 Replace `yourdomain.com` with your domain everywhere below.
 
-## How one domain can point at two servers
+## How DNS names map to the server
 
-DNS works **per name**, not per domain. Every name under your domain has its own records, and a browser looks up the
-exact name it's visiting:
+DNS works **per name**, not per domain. Every name under your domain has its own record, and a browser looks up the
+exact name it's visiting. Here all three point at the same server; Caddy looks at the name and serves the website or
+the room server:
 
 ```
-yourdomain.com        →  A records      →  GitHub Pages   (the game)
-www.yourdomain.com    →  CNAME          →  GitHub Pages   (the game)
-rooms.yourdomain.com  →  A record       →  your Lightsail server (rooms)
+yourdomain.com        →  A record  →  Lightsail static IP  (redirects to www)
+www.yourdomain.com    →  A record  →  Lightsail static IP  (the website)
+rooms.yourdomain.com  →  A record  →  Lightsail static IP  (rooms)
 ```
-
-So players open `yourdomain.com` (served by GitHub), and when they create or join a room the game connects to
-`rooms.yourdomain.com` (your Lightsail server). They never see the second address.
 
 ---
 
-## Part 1: The game on your domain (GitHub Pages)
+## Part 1: Create the server (AWS Lightsail)
 
-1. **GitHub:** open the repository → **Settings → Pages → Custom domain**. Enter `www.yourdomain.com` and click **Save**.
-   (Leave "Build and deployment" on **GitHub Actions**. No `CNAME` file is needed.)
-2. **GoDaddy:** go to **My Products → your domain → DNS → DNS Records**.
-   - **Delete** the default `A` record for `@` that says **Parked** (or any `A` record for `@` that points somewhere
-     else), and the default `CNAME` for `www` if it exists. Also turn off **Forwarding** if it's on.
-   - **Add** four `A` records:
-
-     | Type | Name | Value | TTL |
-     |---|---|---|---|
-     | A | `@` | `185.199.108.153` | 1 hour |
-     | A | `@` | `185.199.109.153` | 1 hour |
-     | A | `@` | `185.199.110.153` | 1 hour |
-     | A | `@` | `185.199.111.153` | 1 hour |
-
-   - **Add** one `CNAME` record:
-
-     | Type | Name | Value | TTL |
-     |---|---|---|---|
-     | CNAME | `www` | `postpole.github.io` | 1 hour |
-
-3. **Verify the domain on GitHub (recommended, stops anyone else claiming it):** your GitHub profile →
-   **Settings → Pages → Add a domain** → enter `yourdomain.com`. GitHub shows a **TXT** record
-   (name like `_github-pages-challenge-postpole`). Add it in GoDaddy exactly as shown, then click **Verify**.
-4. Wait for **Settings → Pages** to show the DNS check as successful (minutes, up to 24–48 h), then tick
-   **Enforce HTTPS**. The certificate can take up to an hour after that.
-
-`https://yourdomain.com` and `https://www.yourdomain.com` now open the game. Solo play works fully at this point.
-
----
-
-## Part 2: The room server (AWS Lightsail)
-
-### 2.1 Create the server
+### 1.1 Create the instance
 
 1. Open the **Lightsail console** (lightsail.aws.amazon.com) → **Create instance**.
 2. **Region:** the one closest to most of your players (e.g. Mumbai `ap-south-1` for India).
 3. **Platform:** Linux/Unix. **Blueprint:** *OS Only* → **Ubuntu 24.04 LTS**.
-4. **Plan:** the smallest plan with **1 GB RAM** is plenty (hundreds of rooms at once). Your $100 credit covers it
-   for many months; check when the credit expires in **Billing → Credits**.
+4. **Plan:** the smallest plan with **1 GB RAM** is plenty. Your $100 credit covers it for many months; check when
+   the credit expires in **Billing → Credits**.
 5. Name it `rockclimber-rooms` → **Create instance**. Wait until it shows **Running**.
 
-### 2.2 Give it a fixed address
+### 1.2 Give it a fixed address
 
 1. Lightsail → **Networking → Create static IP** → attach it to `rockclimber-rooms`.
 2. Note the IP (e.g. `13.233.10.20`). It stays the same even if you reboot the server.
 
-### 2.3 Open the HTTPS port
+### 1.3 Open the web ports
 
-Instance → **Networking** tab → **IPv4 Firewall** → **Add rule** → **HTTPS (443)** → Create.
-You should now have **SSH (22)**, **HTTP (80)** and **HTTPS (443)**. Don't open 8080: the room server only
-listens inside the machine, and Caddy passes traffic to it.
+Instance → **Networking** tab → **Firewall** → **Add rule** → **HTTPS (443)**, allowed from **any IPv4 or IPv6
+address** → Create. You should have **SSH (22)**, **HTTP (80)** and **HTTPS (443)**, each from any IPv4 or IPv6
+address. Don't open 8080: the room server only listens inside the machine, and Caddy passes traffic to it.
 
-### 2.4 Point `rooms.yourdomain.com` at it (GoDaddy)
+---
 
-GoDaddy → your domain → **DNS Records** → **Add**:
+## Part 2: DNS (GoDaddy)
+
+GoDaddy → **My Products → yourdomain.com → DNS → DNS Records**. Turn off **Forwarding** if it's on. Make the records
+look exactly like this (edit or delete any other `A`/`CNAME` records for `@`, `www` and `rooms`, including GoDaddy's
+"Parked" record and any GitHub `185.199.x.x` records):
 
 | Type | Name | Value | TTL |
 |---|---|---|---|
-| A | `rooms` | your static IP (e.g. `13.233.10.20`) | 1 hour |
+| A | `@` | your static IP | 1/2 hour |
+| A | `www` | your static IP | 1/2 hour |
+| A | `rooms` | your static IP | 1/2 hour |
 
-Check it (from your computer): `nslookup rooms.yourdomain.com` should return the static IP. Give it a few minutes.
-**Wait for this before 2.5**: the HTTPS certificate is only issued once the name points at the server.
+(`www` must be an **A** record now, not a CNAME to GitHub: delete the old `www` CNAME first.)
 
-### 2.5 Install the room server
+Check from your computer until each returns the static IP (usually 5–30 minutes):
 
-Lightsail → instance → **Connect using SSH** (opens a terminal in the browser). Paste:
+```bash
+nslookup yourdomain.com
+nslookup www.yourdomain.com
+nslookup rooms.yourdomain.com
+```
+
+---
+
+## Part 3: Install everything on the server
+
+Lightsail → instance → **Connect using SSH** (opens a terminal in the browser). The first time, paste:
 
 ```bash
 git clone https://github.com/postpole/rockclimber.git
 cd rockclimber/server
-sudo bash setup-lightsail.sh rooms.yourdomain.com "https://yourdomain.com,https://www.yourdomain.com,https://postpole.github.io"
+sudo bash setup-lightsail.sh rooms.yourdomain.com "https://yourdomain.com,https://www.yourdomain.com,https://postpole.github.io" "www.yourdomain.com,yourdomain.com"
 ```
 
-- The first value is the room server's own address.
-- The second is the list of **websites allowed to use your room server** (no paths, no trailing slash). Keep
-  `https://postpole.github.io` in the list only if you still want rooms to work on the old GitHub address.
+(If you already cloned it before, run `cd ~/rockclimber && git pull && cd server` instead of the first two lines.)
 
-It installs Node.js and Caddy, starts the room server, and prints `Local check: ok …` at the end.
+- 1st value: the room server's address.
+- 2nd value: the **websites allowed to use the room server** (no paths, no trailing slash).
+- 3rd value: the **website's addresses**. The first one serves the game; the others redirect to it.
 
-### 2.6 Check it from your computer
+It installs Node.js and Caddy, starts the room server and the website, and prints `Local check: ok …` at the end.
+If you changed DNS only just before running it, run `sudo systemctl reload caddy` once the `nslookup` checks pass,
+so Caddy fetches the certificates straight away.
 
-Open **`https://rooms.yourdomain.com/health`** in a browser. It should say `ok · 0 rooms · 0 players` with a padlock
-(valid HTTPS). If it doesn't load yet, wait a minute (Caddy fetches the certificate on the first request).
+### Check it
 
----
-
-## Part 3: Connect the game to the room server
-
-1. GitHub → repository → **Settings → Secrets and variables → Actions → Variables** tab → **New repository variable**:
-   - Name: `ROOM_SERVER_URL`
-   - Value: `wss://rooms.yourdomain.com` (note **wss://**, no trailing slash)
-2. **Actions** tab → **Deploy to GitHub Pages** → **Run workflow** (or push any commit).
-3. When it finishes, open `https://yourdomain.com`: the **👥 Create Room** button appears at the top right.
-   (Without the variable the game builds without rooms and the button is hidden.)
-
-**Test it:** create a room on your laptop, open the link on your phone (mobile data, not Wi-Fi, to test from outside),
-and check you see each other on the wall.
+- **`https://www.yourdomain.com`** opens the game, with a padlock.
+- **`https://yourdomain.com`** redirects to it.
+- **`https://rooms.yourdomain.com/health`** says `ok · 0 rooms · 0 players`.
 
 ---
 
-## Updating the room server later
+## Part 4: GitHub settings (once)
 
-After changes to `server/` are pushed to GitHub, connect with SSH and run:
+1. **Room server address for the build:** repository → **Settings → Secrets and variables → Actions → Variables** →
+   **New repository variable**: Name `ROOM_SERVER_URL`, Value `wss://rooms.yourdomain.com` (note **wss://**, no
+   trailing slash). Without it the game builds without rooms and the Create Room button is hidden.
+2. **GitHub Pages without the custom domain:** **Settings → Pages → Custom domain** → **Remove** (if it's set).
+   The domain now points at Lightsail, so GitHub Pages stays at its own address as a backup copy.
+3. **Actions** tab → **Deploy to GitHub Pages** → **Run workflow** (or push any commit). Within a minute of it
+   finishing, the server has the new build.
+
+**Test rooms:** create a room on your laptop, open the link on your phone (mobile data, not Wi-Fi, to test from
+outside), and check you see each other on the wall.
+
+---
+
+## Updating the server later
+
+The **website updates itself** from GitHub (every minute). You only need SSH when `server/` changes (the room server
+or this setup script):
 
 ```bash
-cd rockclimber && git pull
-cd server && sudo bash setup-lightsail.sh rooms.yourdomain.com "https://yourdomain.com,https://www.yourdomain.com"
+cd ~/rockclimber && git pull
+cd server && sudo bash setup-lightsail.sh rooms.yourdomain.com "https://yourdomain.com,https://www.yourdomain.com,https://postpole.github.io" "www.yourdomain.com,yourdomain.com"
 ```
 
-Rooms live in the server's memory, so rooms open at that moment end (their players go back to solo play). Update when few people are playing.
+Rooms live in the room server's memory, so rooms open at that moment end (their players go back to solo play).
+Update when few people are playing.
 
 ## Useful commands (on the server)
 
 | What | Command |
 |---|---|
-| Is it running? | `systemctl status rockclimber-rooms` |
-| Live logs | `journalctl -u rockclimber-rooms -f` |
-| HTTPS / Caddy logs | `journalctl -u caddy -f` |
-| Restart | `sudo systemctl restart rockclimber-rooms` |
+| Room server running? | `systemctl status rockclimber-rooms` |
+| Room server logs | `journalctl -u rockclimber-rooms -f` |
+| HTTPS / website logs | `journalctl -u caddy -f` |
+| Website updates (last runs) | `journalctl -u rockclimber-site -n 20` |
+| Update the website right now | `sudo systemctl start rockclimber-site` |
+| Restart the room server | `sudo systemctl restart rockclimber-rooms` |
 | Rooms and players right now | `curl -s localhost:8080/health` |
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| `/health` doesn't load, no padlock | `nslookup rooms.yourdomain.com` returns the static IP? Port 443 open in the Lightsail firewall? `journalctl -u caddy -n 50` |
-| Create Room button missing on the site | `ROOM_SERVER_URL` variable set, and the deploy re-run after setting it? |
-| "Can't reach the room server" in the game | Open `https://rooms.yourdomain.com/health`. The site's address must be in the allowed list from step 2.5 (exactly, e.g. `https://www.yourdomain.com`); rerun the setup script with the corrected list |
+| No padlock / site doesn't load | `nslookup www.yourdomain.com` returns the static IP? Port 443 open (from IPv4 too)? Then `sudo systemctl reload caddy` and `journalctl -u caddy -n 50` |
+| Website doesn't show the latest version | Did the **Deploy to GitHub Pages** run finish green? `journalctl -u rockclimber-site -n 20` on the server; hard-refresh the browser |
+| Create Room button missing | `ROOM_SERVER_URL` variable set, and the deploy re-run after setting it? |
+| "Can't reach the room server" in the game | Open `https://rooms.yourdomain.com/health`. The site's exact address must be in the 2nd value of the setup command; rerun it with the corrected list |
 | Works on Wi-Fi, not on some networks | Very strict networks may block WebSockets; rare, nothing to fix on our side |
 
 ## Running it on your own computer (development)

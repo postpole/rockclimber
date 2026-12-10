@@ -1,6 +1,6 @@
 # Rockclimber: guide for Claude Code
 
-Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeScript, Vite. The game is static (GitHub Pages). Rooms use our small WebSocket room server (`server/`, on AWS Lightsail; hosting guide in `server/README.md`).
+Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeScript, Vite. Hosting: one AWS Lightsail server serves the website (Caddy, files pulled every minute from the `site` branch that the GitHub deploy publishes each build to) and the WebSocket room server (`server/`); GitHub Pages keeps a backup copy. Hosting guide: `server/README.md`.
 
 ## Commands
 - `npm run dev`: dev server (http://localhost:5173, also on LAN for phone testing)
