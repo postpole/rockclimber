@@ -12,6 +12,12 @@ import type { LimbId } from '../types';
 export const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
 let toastTimer = 0;
+/** A wait in seconds as m:ss (e.g. 105 -> "1:45"). */
+export function fmtWait(s: number) {
+  const t = Math.ceil(s);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
 export function toast(msg: string, kind: '' | 'good' | 'bad' = '') {
   const el = $('toast');
   el.textContent = msg;
@@ -70,7 +76,7 @@ export function updateHUD(dt: number) {
   clip.classList.toggle('loading', loading);
   clip.classList.toggle('active', game.clipMode);
   clip.style.setProperty('--fill', (loading ? (1 - game.clipCooldown / CLIP.cooldown) * 100 : 100) + '%');
-  $('clipTxt').textContent = loading ? `Rope ${Math.ceil(game.clipCooldown)}s` : game.clipMode ? 'Cancel' : 'Clip';
+  $('clipTxt').textContent = loading ? `Rope ${fmtWait(game.clipCooldown)}` : game.clipMode ? 'Cancel' : 'Clip';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#limbPad button')) b.classList.toggle('busy', !!limbs[b.dataset.l as LimbId].anim);
   $('vignette').style.opacity = String(game.state === 'climb' ? clamp((30 - Math.min(limbs.lh.grip, limbs.rh.grip)) / 30, 0, 1) : 0);
 

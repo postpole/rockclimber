@@ -16,7 +16,7 @@ import { topOut } from './topout';
 import { startMantle } from './mantle';
 import { routeStart } from '../world/route';
 import { chalkPuff } from '../fx/chalk';
-import { toast, syncLimbButtons } from '../ui/hud';
+import { toast, syncLimbButtons, fmtWait } from '../ui/hud';
 import { cam } from '../input/camera';
 import type { Hold, LimbId, Placement, RockHit } from '../types';
 
@@ -248,7 +248,7 @@ export function letGo(id: LimbId) {
 /** Start or stop placing a clip (B / the Clip button). */
 export function toggleClipMode(on = !game.clipMode) {
   if (game.state !== 'climb') { game.clipMode = false; return; }
-  if (on && game.clipCooldown > 0) { toast(`Rope not ready: ${game.clipCooldown.toFixed(1)} s`, 'bad'); return; }
+  if (on && game.clipCooldown > 0) { toast(`Next clip in ${fmtWait(game.clipCooldown)}`, 'bad'); return; }
   game.clipMode = on;
   clipPreview.live = false;
   if (on) {
@@ -274,7 +274,7 @@ export function evaluateClip(x: number, y: number, onRock = true): { ok: boolean
 /** Place a clip at wall coords x/y. Remembers your stance there: a fall caught by this clip puts you back in it. */
 export function placeClip(x: number, y: number, onRock = true) {
   if (game.state !== 'climb') return false;
-  if (game.clipCooldown > 0) { toast(`Rope not ready: ${game.clipCooldown.toFixed(1)} s`, 'bad'); return false; }
+  if (game.clipCooldown > 0) { toast(`Next clip in ${fmtWait(game.clipCooldown)}`, 'bad'); return false; }
   const ev = evaluateClip(x, y, onRock);
   if (!ev.ok) { toast(ev.why, 'bad'); return false; }
   const held: Partial<Record<LimbId, Hold>> = {};

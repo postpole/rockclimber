@@ -61,7 +61,7 @@ export const CLIP = {
   reach: 0.95,     // a clip can go within this distance (m) of a shoulder (arm + quickdraw)
   minGap: 0.6,     // ... and at least this far from your other clips (m)
   minY: 1.2,       // no clips lower than this (m)
-  cooldown: 5,     // seconds the rope needs after a clip before you can clip again
+  cooldown: 120,   // seconds after a clip before you can place the next one (2 minutes)
 };
 
 /** Walking along the ground or a ledge with ← →. */
