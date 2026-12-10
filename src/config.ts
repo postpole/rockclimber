@@ -33,13 +33,55 @@ function routeFromUrl(): RouteConfig {
   return { seed: Number.isFinite(seed) ? seed : 777, ...(ROUTE_PRESETS[lv] || ROUTE_PRESETS.normal) };
 }
 export const ROUTE: RouteConfig = routeFromUrl();
+/** The route preset name from the URL (rooms share it with seed so everyone climbs the same wall). */
+export const ROUTE_LEVEL: string = (() => {
+  const lv = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('level') : null;
+  return lv && lv in ROUTE_PRESETS ? lv : 'normal';
+})();
+
+/**
+ * Lanes: a room climbs a wider rock with one lane per player side by side (?lanes=4 in the URL; solo is 1 lane).
+ * Each lane has its own route; the rock is WIDE metres wider on each side than the solo wall.
+ * Only in a room: ?lanes counts only next to ?room=CODE (joining) or ?create=1 (creating). Playing alone is always
+ * the normal-size rock, even from an old room link.
+ */
+export const LANES: number = (() => {
+  if (typeof location === 'undefined') return 1;
+  const q = new URLSearchParams(location.search);
+  if (!q.has('room') && !q.has('create')) return 1;
+  const n = parseInt(q.get('lanes') || '', 10);
+  return Number.isFinite(n) ? Math.max(1, Math.min(4, n)) : 1;
+})();
+export const LANE_W = 2.7;                                        // distance between lane centres (m)
+export const laneX = (i: number) => (i - (LANES - 1) / 2) * LANE_W;
+export const WIDE = Math.round(((LANES - 1) * LANE_W) / 2 / 0.3) * 0.3; // extra half-width (a whole number of terrain cells)
+/** Holds can go up to this far from the middle. */
+export const WALL_HALF = 2.7 + WIDE;
+/** Distance from x to the nearest lane centre. */
+export function laneOffset(x: number) { let d = 1e9; for (let i = 0; i < LANES; i++) d = Math.min(d, Math.abs(x - laneX(i))); return d; }
+
+/** Rooms: climb together, roped up (peer-to-peer, see net/room.ts). */
+export const ROOM = {
+  lanes: 4,          // a room's rock has this many lanes, one player each
+  maxPlayers: 4,
+  sendHz: 12,        // pose updates per second
+  smooth: 14,        // how quickly other climbers catch up with their latest pose
+  codeLength: 5,
+  /**
+   * The room server (server/room-server.mjs). Built from VITE_ROOM_SERVER (the ROOM_SERVER_URL variable in the GitHub
+   * deploy, e.g. wss://rooms.example.com). The dev server falls back to a room server on this machine
+   * (npm run room-server). With none, the Create Room button is hidden.
+   */
+  server: (import.meta.env.VITE_ROOM_SERVER as string | undefined) || (import.meta.env.DEV && typeof location !== 'undefined' ? `ws://${location.hostname}:8080` : ''),
+  colors: ['#ff8a3d', '#4fd8ff', '#b86bff', '#5be39a', '#ffd23f', '#ff5aa5', '#7aa2ff', '#f4efe6'],
+};
 
 /** Rest ledges (also checkpoints). */
 export const LEDGES = [8, 16];
-/** Each ledge is two shelves with an open gap in the middle you can climb through. */
-export const LEDGE = { halfSpan: 2.4, gapHalf: 0.7 };
+/** Each ledge is shelves with an open gap in the middle of every lane you can climb through. */
+export const LEDGE = { halfSpan: 2.4 + WIDE, gapHalf: 0.7 };
 /** Is there ledge shelf at x? */
-export const onShelf = (x: number) => Math.abs(x) <= LEDGE.halfSpan && Math.abs(x) >= LEDGE.gapHalf;
+export const onShelf = (x: number) => Math.abs(x) <= LEDGE.halfSpan && laneOffset(x) >= LEDGE.gapHalf;
 
 /** Climber proportions: upper arm, forearm, thigh, shin, half shoulder width, half hip width, spine. */
 export const CL = { UA: 0.3, FA: 0.3, TH: 0.45, SH: 0.44, SHW: 0.19, HIPW: 0.1, SPINE: 0.47 };

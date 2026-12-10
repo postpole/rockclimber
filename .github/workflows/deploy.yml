@@ -25,6 +25,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          # the room server for Create Room (Settings → Secrets and variables → Actions → Variables → ROOM_SERVER_URL,
+          # e.g. wss://rooms.example.com). Empty: the game builds without rooms.
+          VITE_ROOM_SERVER: ${{ vars.ROOM_SERVER_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

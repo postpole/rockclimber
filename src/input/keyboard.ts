@@ -113,6 +113,9 @@ export function placeLifted(id: LimbId) {
   placeAt(id, s.x, s.y);
 }
 
+/** Typing in a text box (room name/code): the game ignores the keys. */
+export const typing = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'); };
+
 function releaseFocusedButton() {
   const a = document.activeElement as HTMLElement | null;
   if (a && a.tagName === 'BUTTON') a.blur(); // so Space/Enter don't also press a HUD button
@@ -120,6 +123,7 @@ function releaseFocusedButton() {
 
 export function setupKeyboardAim() {
   addEventListener('keydown', e => {
+    if (typing(e)) return;
     held.fine = e.shiftKey;
     const dir = ARROWS[e.key];
     if (dir) { held[dir] = true; e.preventDefault(); releaseFocusedButton(); return; }

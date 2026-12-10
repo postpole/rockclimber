@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { mulberry32, hash3, clamp, lerp } from '../core/math';
-import { SUMMIT, LEDGES, LEDGE, ROUTE, onShelf, type RouteConfig } from '../config';
+import { SUMMIT, LEDGES, LEDGE, ROUTE, LANES, WIDE, WALL_HALF, laneX, laneOffset, onShelf, type RouteConfig } from '../config';
 import { scene } from '../render/stage';
 import { jitterGeo, faceColors, vcMat, faceRockColor, RC } from '../render/materials';
 import { CRACKS, crackX, surf, lipFrontZ } from './terrain';
@@ -22,14 +22,16 @@ import type { Hold, HoldType } from '../types';
 
 /** The spine holds (for debugging/tests: window.__game.spine). */
 export const spine: Hold[] = [];
-/** Where the climber starts on the ground: under the first spine hold. */
+/** Where the climber starts on the ground: under the first spine hold of their lane. */
 export const routeStart = { x: 0 };
+/** Each lane's start x (solo: one lane). A room player's routeStart is their lane's. */
+export const laneStarts: number[] = [];
 
 type Zone = 'low' | 'mid' | 'steep' | 'high';
 const zoneOf = (y: number): Zone => (y < 5 ? 'low' : y > 10.2 && y < 14.8 ? 'steep' : y > 17 ? 'high' : 'mid');
 /** Holds can't sit in the band around a ledge shelf (the gap in the middle is open rock). */
 const inLedgeBand = (x: number, y: number) =>
-  Math.abs(x) > LEDGE.gapHalf - 0.12 && Math.abs(x) < LEDGE.halfSpan + 0.25 && LEDGES.some(L => y > L - 0.28 && y < L + 0.34);
+  laneOffset(x) > LEDGE.gapHalf - 0.12 && Math.abs(x) < LEDGE.halfSpan + 0.25 && LEDGES.some(L => y > L - 0.28 && y < L + 0.34);
 
 function pick(r: () => number, table: [HoldType, number][]): HoldType {
   let sum = 0; for (const [, w] of table) sum += Math.max(0, w);
@@ -49,7 +51,7 @@ export function placeHold(x: number, y: number, type: HoldType, dmin = 0.22): Ho
   const long = type === 'bar' || type === 'rail' ? 0.22 : 0;
   for (const [dx, dy] of [[0, 0], [0.09, 0], [-0.09, 0], [0, 0.07], [0, -0.07], [0.18, 0], [-0.18, 0], [0.12, 0.08], [-0.12, -0.08]]) {
     const hx = x + dx, hy = y + dy;
-    if (Math.abs(hx) > 2.7 - long || hy < 0.3 || hy > SUMMIT - 0.3 || inLedgeBand(hx + Math.sign(hx) * long, hy)) continue;
+    if (Math.abs(hx) > WALL_HALF - long || hy < 0.3 || hy > SUMMIT - 0.3 || inLedgeBand(hx + Math.sign(hx) * long, hy)) continue;
     if (crowded(hx, hy, dmin + long)) continue;
     return addHold(hx, hy, type);
   }
@@ -59,9 +61,18 @@ export function placeHold(x: number, y: number, type: HoldType, dmin = 0.22): Ho
 function buildFlatHolds() {
   // ledges (checkpoints): two rough shelves each, with a gap in the middle you can climb through.
   // Stand on them, or grab one from below to mantle onto it.
-  const shelf = LEDGE.halfSpan - LEDGE.gapHalf, nBlocks = Math.ceil((shelf - 0.78) / 0.62) + 1;
+  // shelf stretches: between the lane gaps (solo: one each side of the middle gap)
+  const stretches: [number, number][] = [];
+  for (let i = 0; i <= LANES; i++) {
+    const a = i === 0 ? -LEDGE.halfSpan : laneX(i - 1) + LEDGE.gapHalf, b = i === LANES ? LEDGE.halfSpan : laneX(i) - LEDGE.gapHalf;
+    if (b - a > 0.5) stretches.push([a, b]);
+  }
   const blockXs: number[] = [];
-  for (let i = 0; i < nBlocks; i++) { const c = LEDGE.gapHalf + 0.39 + (nBlocks > 1 ? (i * (shelf - 0.78)) / (nBlocks - 1) : 0); blockXs.push(-c, c); }
+  for (const [a, b] of stretches) {
+    const shelf = b - a, nBlocks = Math.max(1, Math.ceil((shelf - 0.78) / 0.62) + 1);
+    for (let i = 0; i < nBlocks; i++) blockXs.push(a + 0.39 + (nBlocks > 1 ? (i * (shelf - 0.78)) / (nBlocks - 1) : (shelf - 0.78) / 2));
+  }
+  if (LANES === 1) blockXs.sort((p, q) => Math.abs(p) - Math.abs(q) || p - q); // solo: same order as always (-c, c pairs)
   for (const L of LEDGES) {
     for (const x of blockXs) {
       let g: THREE.BufferGeometry = new THREE.BoxGeometry(0.78, 0.2, 0.5, 2, 1, 2);
@@ -83,8 +94,27 @@ function buildFlatHolds() {
       addHold(x, L + 0.08, 'ledge', zb + 0.17);
     }
   }
-  for (let x = -3; x <= 3.01; x += 0.25) addHold(x, 0.02, 'ground', surf(x, 0) + 0.32);
-  for (let x = -2.7; x <= 2.71; x += 0.3) addHold(x, SUMMIT + 0.1, 'top', lipFrontZ(x) - 0.12);
+  for (let x = -3 - WIDE; x <= 3.01 + WIDE; x += 0.25) addHold(x, 0.02, 'ground', surf(x, 0) + 0.32);
+  buildGapLadders();
+  for (let x = -2.7 - WIDE; x <= 2.71 + WIDE; x += 0.3) addHold(x, SUMMIT + 0.1, 'top', lipFrontZ(x) - 0.12);
+}
+
+/**
+ * A clear way through the middle of every ledge (each lane's gap on a room wall): big pale jugs and edges a hand or a
+ * foot can use, alternating sides about 35 cm apart from a metre below the ledge to a metre above it, plus a jug above
+ * each shelf's inner end. So you can always climb up through the gap, or step across onto the ledge and stand there
+ * (a checkpoint). Placed before the route, which fits around them.
+ */
+const LADDER: [number, number, HoldType][] = [ // [dx from the gap's middle, dy from the ledge, type]
+  [-0.2, -1.1, 'edge'], [0.2, -0.75, 'jug'], [-0.2, -0.4, 'edge'], [0.22, -0.05, 'jug'],
+  [-0.22, 0.3, 'jug'], [0.2, 0.65, 'edge'], [-0.2, 1.0, 'jug'],
+];
+function buildGapLadders() {
+  for (const L of LEDGES) for (let i = 0; i < LANES; i++) {
+    const cx = laneX(i);
+    for (const [dx, dy, type] of LADDER) placeHold(cx + dx, L + dy, type, 0.2);
+    for (const sx of [-1, 1]) placeHold(cx + sx * (LEDGE.gapHalf + 0.25), L + 1.15, 'jug', 0.2); // above the shelf's inner end
+  }
 }
 
 /** Step B: what a spine hand hold is, by height and difficulty. */
@@ -109,25 +139,22 @@ function footSkip(y: number, c: RouteConfig) {
 }
 
 
-export function generateRoute(c: RouteConfig = ROUTE) {
-  const r = mulberry32(c.seed);
-  spine.length = 0;
-  buildFlatHolds();
-
-  // A + B + D: the spine, its categories, and rest clusters
+/** Steps A, B, D for one lane centred at cx (spread scales how far the line drifts). Returns the lane's start x. */
+function buildSpine(r: () => number, c: RouteConfig, cx: number, spread: number) {
+  let start = cx, started = false;
   const ph1 = r() * 10, ph2 = r() * 10;
   let y = 1.55 + r() * 0.15, side = r() < 0.5 ? -1 : 1, nextRest = c.restSpacing, skipped = 0, step = 0;
   while (y < SUMMIT - 0.5) {
     // the line drifts with smooth noise, is pulled back to the centre every few moves,
     // and threads the gap in the middle of each ledge
     const drift = Math.sin(y * 0.55 + ph1) * 0.9 + Math.sin(y * 1.3 + ph2) * 0.35;
-    let x = clamp(step % 3 === 2 ? drift * 0.3 : drift * 0.65, -2.1, 2.1);
+    let x = cx + clamp(step % 3 === 2 ? drift * 0.3 : drift * 0.65, -2.1, 2.1) * spread;
     const nearL = LEDGES.find(L => Math.abs(y - L) < 1.3);
     const inGap = nearL != null && Math.abs(y - nearL) < 0.7;
-    if (nearL != null) x = lerp(x, 0, inGap ? 1 : 0.6);
+    if (nearL != null) x = lerp(x, cx, inGap ? 1 : 0.6);
     const rest = y >= nextRest && !inGap;
     const hand = placeHold(x + side * (inGap ? 0.1 : 0.12 + r() * 0.12), y, rest ? 'bar' : spineHandType(y, r, c), 0.2);
-    if (hand) { if (!spine.length) routeStart.x = clamp(x, -2.4, 2.4); spine.push(hand); }
+    if (hand) { if (!started) { start = clamp(x, cx - 2.4, cx + 2.4); started = true; } spine.push(hand); }
     const fy = y - (0.9 + r() * 0.4);
     if (rest) {
       nextRest = y + c.restSpacing;
@@ -142,15 +169,28 @@ export function generateRoute(c: RouteConfig = ROUTE) {
     y += lerp(c.spineStep[0], c.spineStep[1], r());
     side = -side; step++;
   }
+  return start;
+}
+
+export function generateRoute(c: RouteConfig = ROUTE) {
+  const r = mulberry32(c.seed);
+  spine.length = 0;
+  buildFlatHolds();
+
+  // A + B + D: the spine, its categories, and rest clusters (one per lane on a wide room wall)
+  laneStarts.length = 0;
+  if (LANES === 1) laneStarts.push(buildSpine(r, c, 0, 1));
+  else for (let i = 0; i < LANES; i++) laneStarts.push(buildSpine(mulberry32(c.seed * 31 + i * 977), c, laneX(i), 0.42));
+  routeStart.x = laneStarts[0];
 
   // C: distractors. Cracks hide good edges, the rest is a Poisson-disc fill that gets denser (and meaner) higher up.
   for (const cr of CRACKS) for (let cy = cr.y0 + 0.2; cy < cr.y1; cy += 0.5 + r() * 0.35) {
     if (r() < 0.45) continue;
     placeHold(crackX(cr, cy) + (r() < 0.5 ? -1 : 1) * (0.11 + r() * 0.05), cy, r() < 0.35 ? 'jug' : 'edge');
   }
-  const tries = Math.round(900 * c.distractorDensity);
+  const tries = Math.round(900 * c.distractorDensity * (WALL_HALF / 2.7));
   for (let i = 0; i < tries; i++) {
-    const dy = 0.35 + r() * (SUMMIT - 0.7), dx = (r() - 0.5) * 5.3, d = dy / SUMMIT;
+    const dy = 0.35 + r() * (SUMMIT - 0.7), dx = (r() - 0.5) * 2 * (WALL_HALF - 0.05), d = dy / SUMMIT;
     if (r() > 0.22 + 0.3 * d * (0.6 + c.difficulty * 0.8)) continue;
     const z = zoneOf(dy);
     const type = pick(r, [

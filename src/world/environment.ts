@@ -1,7 +1,7 @@
 /** Sky, ground, the spire (face, body, summit lip) and scenery. */
 import * as THREE from 'three';
 import { V, clamp, hash3, mulberry32, Y_AXIS } from '../core/math';
-import { SUMMIT } from '../config';
+import { SUMMIT, WIDE } from '../config';
 import { scene, camera, HORIZON } from '../render/stage';
 import { jitterGeo, faceColors, vcMat, flat, faceRockColor, rockColor } from '../render/materials';
 import { GX0, GS, GY0, GNX, GNY, GW, HZ, surf, groundH, LIP_CZ, LIP_R, lipFrontZ } from './terrain';
@@ -46,7 +46,7 @@ export function buildEnvironment() {
     const GREENS = ['#7fa04a', '#6f9443', '#8bab52', '#5f8a3c', '#93b05a'];
     g = faceColors(g, (cen, c) => {
       const h = hash3(cen.x, 0, cen.z, 9);
-      const nearBase = Math.abs(cen.x) < 10 && cen.z > -6 && cen.z < 9;
+      const nearBase = Math.abs(cen.x) < 10 + WIDE && cen.z > -6 && cen.z < 9;
       if (nearBase) c.set(['#c99b62', '#bf8f57', '#d2a76d', '#b88550'][Math.floor(h * 4)]);
       else { c.set(GREENS[Math.floor(h * GREENS.length)]); if (cen.y > 5) c.offsetHSL(0.02, -0.1, 0.06); }
     });
@@ -83,6 +83,7 @@ export function buildEnvironment() {
     let pg: THREE.BufferGeometry = new THREE.CylinderGeometry(10.4, 10.9, SUMMIT + 2, 16, 10);
     pg.translate(0, (SUMMIT + 2) / 2 - 2, 0);
     jitterGeo(pg, 0.6, 21, (_x, y) => y > SUMMIT - 0.05);
+    if (WIDE) widen(pg, 1.5);
     pg.translate(0, 0, -11.6);
     pg = faceColors(pg, (cen, c) => rockColor(cen, c, 2));
     const pillar = new THREE.Mesh(pg, vcMat());
@@ -90,8 +91,18 @@ export function buildEnvironment() {
     scene.add(pillar);
 
     // summit lip / plateau
-    let lg: THREE.BufferGeometry = new THREE.CylinderGeometry(LIP_R, 11.0, 0.8, 22, 1);
-    lg.translate(0, SUMMIT + 0.1 - 0.4, 0);
+    let lg: THREE.BufferGeometry;
+    if (!WIDE) { lg = new THREE.CylinderGeometry(LIP_R, 11.0, 0.8, 22, 1); lg.translate(0, SUMMIT + 0.1 - 0.4, 0); }
+    else {
+      // wide (room) wall: a stadium, straight across the middle so its front matches lipFrontZ()
+      const sh = new THREE.Shape();
+      sh.absarc(WIDE, 0, LIP_R, -Math.PI / 2, Math.PI / 2, false);
+      sh.absarc(-WIDE, 0, LIP_R, Math.PI / 2, Math.PI * 1.5, false);
+      sh.closePath();
+      lg = new THREE.ExtrudeGeometry(sh, { depth: 0.8, bevelEnabled: false, curveSegments: 14 });
+      lg.rotateX(Math.PI / 2);                 // shape y -> world z (front), extrusion -> down
+      lg.translate(0, SUMMIT + 0.1, 0);
+    }
     jitterGeo(lg, 0.12, 31, (_x, y) => y > SUMMIT + 0.05);
     lg.translate(0, 0, LIP_CZ);
     lg = faceColors(lg, (cen, c) => { rockColor(cen, c, 5); if (cen.y > SUMMIT) c.offsetHSL(0, -0.05, 0.05); });
@@ -141,8 +152,8 @@ export function buildEnvironment() {
       tries++;
       const a = R() * Math.PI * 2, d = 11 + Math.pow(R(), 0.7) * 110;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (Math.abs(x) < 11 && z > -3 && z < 22) continue;   // keep the view to the wall clear
-      if (Math.hypot(x, z + 11.2) < 14) continue;             // not inside the spire
+      if (Math.abs(x) < 11 + WIDE && z > -3 && z < 22) continue;   // keep the view to the wall clear
+      if (Math.hypot(Math.max(0, Math.abs(x) - WIDE), z + 11.2) < 14) continue; // not inside the spire
       const sc = 1.4 + R() * 2.2, y = groundH(x, z) - 0.1;
       q.setFromAxisAngle(Y_AXIS, R() * 6);
       m.compose(pos.set(x, y, z), q, s.set(sc, sc * 0.9, sc)); trunks.setMatrixAt(n, m);
@@ -158,7 +169,7 @@ export function buildEnvironment() {
   /* boulders and bushes around the base */
   for (let i = 0; i < 22; i++) {
     const side = R() < 0.5 ? -1 : 1;
-    const x = side * (3.6 + R() * 9), z = surf(x, 0) + 0.5 + R() * 6;
+    const x = side * (3.6 + WIDE + R() * 9), z = surf(x, 0) + 0.5 + R() * 6;
     const r = 0.3 + R() * 1.1;
     let g: THREE.BufferGeometry = new THREE.DodecahedronGeometry(r, 0);
     jitterGeo(g, r * 0.35, 80 + i);
@@ -170,8 +181,8 @@ export function buildEnvironment() {
   }
   for (let i = 0; i < 26; i++) {
     const side = R() < 0.5 ? -1 : 1;
-    const x = side * (2 + R() * 12), z = surf(x, 0) + 1 + R() * 9;
-    if (Math.abs(x) < 3.5 && z < 5) continue;
+    const x = side * (2 + WIDE + R() * 12), z = surf(x, 0) + 1 + R() * 9;
+    if (Math.abs(x) < 3.5 + WIDE && z < 5) continue;
     const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35 + R() * 0.4, 0), flat(['#5b8c3e', '#6f9a45', '#4c7a37'][i % 3]));
     b.position.set(x, 0.2, z); b.scale.y = 0.7; b.castShadow = true;
     scene.add(b);
@@ -202,6 +213,13 @@ export function buildEnvironment() {
     env.flag.position.set(0.93, SUMMIT + 2.15, fz);
     scene.add(pole, env.flag);
   }
+}
+
+/** Stretch a round piece sideways by WIDE on each side (for the wide room wall). */
+function widen(g: THREE.BufferGeometry, ramp: number) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setX(i, x + Math.sign(x) * WIDE * Math.min(1, Math.abs(x) / ramp)); }
+  g.computeVertexNormals();
 }
 
 export function updateEnvironment(dt: number, t: number) {

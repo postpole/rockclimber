@@ -10,7 +10,7 @@ import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMar
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim, clipPreview } from './state';
+import { game, preview, resetStats, kbAim, clipPreview, team } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
@@ -18,7 +18,7 @@ import { routeStart } from '../world/route';
 import { chalkPuff } from '../fx/chalk';
 import { toast, syncLimbButtons, fmtWait } from '../ui/hud';
 import { cam } from '../input/camera';
-import type { Hold, LimbId, Placement, RockHit } from '../types';
+import type { Hold, LimbId, Placement, RockHit, Stance } from '../types';
 
 /* ---- stances (start, checkpoint, respawn) ---- */
 export function setStance(map: Partial<Record<LimbId, Hold>>, P: THREE.Vector3) {
@@ -117,9 +117,12 @@ export function findStanceNear(ty: number, cx: number) {
 
 /** Fresh attempt from the ground. */
 export function resetGame() {
-  clearClips();
+  // in a room the clips belong to the whole team's rope: a new attempt keeps them (and the shared clip wait)
+  const keep = team.on ? game.clipCooldown : 0;
+  if (!team.on) clearClips();
   clearChalkMarks();
   resetStats();
+  game.clipCooldown = keep;
   fall.rag = null;
   standOn('ground', undefined, routeStart.x);
   select(null);
@@ -271,15 +274,33 @@ export function evaluateClip(x: number, y: number, onRock = true): { ok: boolean
   return { ok: true, why: '' };
 }
 
+/** Where you are on the rock right now (to come back to after a fall), or null if you're not on it. */
+export function myStance(): Stance | null {
+  if (game.state !== 'climb') return null;
+  const held: Partial<Record<LimbId, Hold>> = {};
+  for (const id of LIMB_IDS) { const l = limbs[id], h = l.anim ? l.anim.hold : l.hold; if (h) held[id] = h; }
+  return Object.keys(held).length ? { holds: held, P: body.P.clone() } : null;
+}
+/** Called with each clip you place (the room tells your team). */
+export const clipListeners: ((x: number, y: number) => void)[] = [];
+
+/** A teammate placed a clip: it's on your rope too, and the clip wait starts for everyone. */
+export function addTeamClip(x: number, y: number, by: number, who: string, quiet = false) {
+  addClip(x, y, myStance(), by);
+  if (quiet) return; // clips already in the room when you join
+  game.clipCooldown = CLIP.cooldown;
+  if (game.clipMode) { game.clipMode = false; clipPreview.live = false; }
+  toast(`${who} clipped the rope ✓`, 'good');
+}
+
 /** Place a clip at wall coords x/y. Remembers your stance there: a fall caught by this clip puts you back in it. */
 export function placeClip(x: number, y: number, onRock = true) {
   if (game.state !== 'climb') return false;
   if (game.clipCooldown > 0) { toast(`Next clip in ${fmtWait(game.clipCooldown)}`, 'bad'); return false; }
   const ev = evaluateClip(x, y, onRock);
   if (!ev.ok) { toast(ev.why, 'bad'); return false; }
-  const held: Partial<Record<LimbId, Hold>> = {};
-  for (const id of LIMB_IDS) { const l = limbs[id], h = l.anim ? l.anim.hold : l.hold; if (h) held[id] = h; }
-  addClip(x, y, { holds: held, P: body.P.clone() });
+  addClip(x, y, myStance(), team.on ? team.mySlot : -1);
+  for (const f of clipListeners) f(x, y);
   game.clipCooldown = CLIP.cooldown;
   game.clipMode = false; clipPreview.live = false;
   game.started = true;

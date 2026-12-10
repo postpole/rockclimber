@@ -27,6 +27,9 @@ export const game = {
   celebrateT: -1,
 };
 
+/** In a room: the team shares one rope (clips, clip wait, falls). mySlot = your lane. Set by net/room.ts. */
+export const team = { on: false, mySlot: 0 };
+
 /** The clip marker while placing a clip: cyan when the spot works, red when it doesn't. */
 export const clipPreview = { live: false, ok: false, point: V(), why: '', x: 0, y: 0, kb: false };
 

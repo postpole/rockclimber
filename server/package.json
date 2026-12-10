@@ -1,0 +1,15 @@
+{
+  "name": "rockclimber-room-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Room server for Rockclimber: climb together on one rope",
+  "type": "module",
+  "main": "room-server.mjs",
+  "scripts": {
+    "start": "node room-server.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}

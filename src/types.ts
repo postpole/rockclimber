@@ -67,9 +67,15 @@ export interface Bolt {
   ropePt: THREE.Vector3;
   draw: THREE.Object3D;
   clipped: boolean;
-  /** Where the climber was when they placed this clip: a fall caught by it puts them back here. */
-  stance: { holds: Partial<Record<LimbId, Hold>>; P: THREE.Vector3 };
+  /**
+   * Where you were when this clip went in (yours or a teammate's): a fall caught by it puts you back here.
+   * null if you weren't on the rock then (e.g. falling).
+   */
+  stance: Stance | null;
+  /** Room slot of the player who placed it (the rope runs from the last clip to them); -1 solo. */
+  by: number;
 }
+export interface Stance { holds: Partial<Record<LimbId, Hold>>; P: THREE.Vector3 }
 
 export interface RockHit {
   point: THREE.Vector3;

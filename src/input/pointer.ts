@@ -24,7 +24,7 @@ import { select, evaluatePlacement, tryMove, chalkUp, resetGame, letGo, toggleCl
 import { FLAT_TYPES } from '../world/holds';
 import { stopConfetti } from '../fx/confetti';
 import { cam, recenterCamera } from './camera';
-import { steerLimbTo, placeLifted, isLifted } from './keyboard';
+import { steerLimbTo, placeLifted, isLifted, typing } from './keyboard';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
 
@@ -211,6 +211,7 @@ export function setupInput() {
 
   // keyboard
   addEventListener('keydown', e => {
+    if (typing(e)) return;
     const limbKey = LIMB_KEYS[e.key.toLowerCase()];
     if (limbKey) { const id = limbKey; if (game.state === 'climb' && !limbs[id].anim) { if (game.clipMode) toggleClipMode(false); select(game.selected === id ? null : id); } }
     else if (e.key === 'Escape') { if (game.clipMode) toggleClipMode(false); else select(null); }

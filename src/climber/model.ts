@@ -4,6 +4,9 @@
  *
  * renderPose() takes the joint positions from body.ts (or the ragdoll) and places every part.
  * To swap in a rigged glTF character later, replace this file and keep renderPose's signature.
+ *
+ * ClimberModel is one climber; the player's own is `localClimber` (renderPose/climber/harnessPt below), and room
+ * players get their own instances (createClimberModel) with a coloured helmet and shirt.
  */
 import * as THREE from 'three';
 import { V, clamp, placeSeg, X_AXIS, Y_AXIS, Z_AXIS } from '../core/math';
@@ -22,16 +25,44 @@ const M = {
   sling: flat('#8a9a34'), biner: flat('#b8bcc4', { metalness: 0.6, roughness: 0.35 }),
 };
 
-export const climber = new THREE.Group();
-const C: Record<string, THREE.Mesh> = {};
 type RigFrame = 'pelvis' | 'head';
-const rigged: { m: THREE.Mesh; frame: RigFrame; off: THREE.Vector3; q: THREE.Quaternion }[] = [];
+type Mats = typeof M;
 
-function part(geo: THREE.BufferGeometry, mat: THREE.Material) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; climber.add(m); return m; }
-function rig(frame: RigFrame, geo: THREE.BufferGeometry, mat: THREE.Material, off: [number, number, number], rot: [number, number, number] = [0, 0, 0]) {
-  const m = part(geo, mat);
-  rigged.push({ m, frame, off: V(...off), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)) });
+export class ClimberModel {
+  readonly group = new THREE.Group();
+  /** Front of the harness, where the rope is tied in. Updated by render(). */
+  readonly harnessPt = V();
+  readonly C: Record<string, THREE.Mesh> = {};
+  readonly rigged: { m: THREE.Mesh; frame: RigFrame; off: THREE.Vector3; q: THREE.Quaternion }[] = [];
+  readonly headDir = V(0, 0.35, -1).normalize();
+  constructor(readonly mats: Mats = M) {}
+  part(geo: THREE.BufferGeometry, mat: THREE.Material) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; this.group.add(m); return m; }
+  rig(frame: RigFrame, geo: THREE.BufferGeometry, mat: THREE.Material, off: [number, number, number], rot: [number, number, number] = [0, 0, 0]) {
+    const m = this.part(geo, mat);
+    this.rigged.push({ m, frame, off: V(...off), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)) });
+  }
+  build() { buildParts(this); scene.add(this.group); return this; }
+  render(p: Pose, lookTarget: THREE.Vector3 | null, falling: boolean, gripL: boolean, gripR: boolean) { renderModel(this, p, lookTarget, falling, gripL, gripR); }
+  dispose() {
+    scene.remove(this.group);
+    // geometries are per instance; materials are shared except the colour ones made in createClimberModel
+    for (const c of this.group.children) (c as THREE.Mesh).geometry.dispose();
+  }
 }
+
+/** The player's own climber. */
+export const localClimber = new ClimberModel();
+export const climber = localClimber.group;
+export const harnessPt = localClimber.harnessPt;
+
+/** Another player's climber: same kit, their colour on the helmet and shirt. */
+export function createClimberModel(color: string) {
+  const c = new THREE.Color(color);
+  const shirt = c.clone().lerp(new THREE.Color('#1a1d23'), 0.55);
+  const mats = { ...M, shirt: flat('#' + shirt.getHexString()), helmet: flat(color, { roughness: 0.4 }), helmetTrim: flat('#f4efe6', { roughness: 0.5 }) };
+  return new ClimberModel(mats).build();
+}
+
 const cyl = (rt: number, rb: number, sg = 8) => new THREE.CylinderGeometry(rt, rb, 1, sg);
 const scaled = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { g.scale(x, y, z); return g; };
 /** Climbing shoe: pointed, downturned toe (toe is local -z, towards the rock). */
@@ -49,7 +80,8 @@ function taperShoe(g: THREE.BufferGeometry, len: number) {
   return g;
 }
 
-export function buildClimberModel() {
+function buildParts(o: ClimberModel) {
+  const C = o.C, M = o.mats, part = o.part.bind(o), rig = o.rig.bind(o);
   for (const k of ['l', 'r']) {
     C[k + 'Delt'] = part(new THREE.IcosahedronGeometry(0.064, 1), M.shirt);
     C[k + 'UA'] = part(cyl(0.057, 0.045), M.shirt);
@@ -100,15 +132,13 @@ export function buildClimberModel() {
   rig('head', scaled(new THREE.SphereGeometry(0.127, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0.95, 0.95, 1.08), M.helmet, [0, 0.02, 0.006]);
   rig('head', (() => { const g = new THREE.TorusGeometry(0.121, 0.011, 3, 16); g.rotateX(Math.PI / 2); return scaled(g, 0.95, 1, 1.08); })(), M.helmetTrim, [0, 0.022, 0.006]);
 
-  scene.add(climber);
 }
+
+export function buildClimberModel() { localClimber.build(); }
 
 /* ---- per-frame placement ---- */
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _fq = new THREE.Quaternion(), _cq = new THREE.Quaternion();
 const _up = V(), _side = V(), _fwd = V(), _neck = V(), _x = V(), _y = V(), _z = V(), _a = V(), _b = V(), _c = V();
-const headDir = V(0, 0.35, -1).normalize();
-/** Front of the harness, where the rope is tied in. Updated by renderPose. */
-export const harnessPt = V();
 
 function basisQ(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, out: THREE.Quaternion) { _m4.makeBasis(x, y, z); return out.setFromRotationMatrix(_m4); }
 /** Stretch a flattened piece between a and b, keeping its wide axis along sideHint. */
@@ -118,8 +148,8 @@ function placeOriented(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, sid
   basisQ(_x, _y, _z, mesh.quaternion);
   mesh.position.addVectors(a, b).multiplyScalar(0.5); mesh.scale.set(1, len, 1);
 }
-function applyRig(frame: RigFrame, pos: THREE.Vector3, q: THREE.Quaternion) {
-  for (const r of rigged) if (r.frame === frame) { r.m.position.copy(r.off).applyQuaternion(q).add(pos); r.m.quaternion.copy(q).multiply(r.q); }
+function applyRig(o: ClimberModel, frame: RigFrame, pos: THREE.Vector3, q: THREE.Quaternion) {
+  for (const r of o.rigged) if (r.frame === frame) { r.m.position.copy(r.off).applyQuaternion(q).add(pos); r.m.quaternion.copy(q).multiply(r.q); }
 }
 const local = (q: THREE.Quaternion, origin: THREE.Vector3, lx: number, ly: number, lz: number, out: THREE.Vector3) => out.set(lx, ly, lz).applyQuaternion(q).add(origin);
 
@@ -129,6 +159,11 @@ const local = (q: THREE.Quaternion, origin: THREE.Vector3, lx: number, ly: numbe
  * @param falling    look away from the wall, as when you come off
  */
 export function renderPose(p: Pose, lookTarget: THREE.Vector3 | null, falling: boolean) {
+  localClimber.render(p, lookTarget, falling, !!limbs.lh.hold && !limbs.lh.anim, !!limbs.rh.hold && !limbs.rh.anim);
+}
+
+function renderModel(o: ClimberModel, p: Pose, lookTarget: THREE.Vector3 | null, falling: boolean, gripL: boolean, gripR: boolean) {
+  const C = o.C, headDir = o.headDir, harnessPt = o.harnessPt;
   const t = performance.now() / 1000;
   _up.subVectors(p.chest, p.pelvis).normalize();
   _side.subVectors(p.rSh, p.lSh); _side.addScaledVector(_up, -_side.dot(_up));
@@ -143,7 +178,7 @@ export function renderPose(p: Pose, lookTarget: THREE.Vector3 | null, falling: b
   const br = 1 + Math.sin(t * 2.4) * 0.02; C.rib.scale.x = br; C.rib.scale.z = br;
   placeOriented(C.belly, _a.copy(p.pelvis).addScaledVector(_up, 0.04), _b.copy(p.pelvis).addScaledVector(_up, 0.28), _side);
   placeOriented(C.spine, _a.copy(p.pelvis).addScaledVector(_up, 0.2).addScaledVector(_fwd, 0.094), _b.copy(_neck).addScaledVector(_up, -0.03).addScaledVector(_fwd, 0.114), _side);
-  applyRig('pelvis', p.pelvis, _q);
+  applyRig(o, 'pelvis', p.pelvis, _q);
   harnessPt.copy(p.pelvis).addScaledVector(_up, -0.01).addScaledVector(_fwd, -0.13);
 
   // head turns to look at the hold you're going for
@@ -154,13 +189,13 @@ export function renderPose(p: Pose, lookTarget: THREE.Vector3 | null, falling: b
   headDir.lerp(d.normalize(), 0.12).normalize();
   _z.copy(headDir).negate(); _y.copy(_up).addScaledVector(_z, -_up.dot(_z)).normalize(); _x.crossVectors(_y, _z);
   basisQ(_x, _y, _z, _hq);
-  applyRig('head', p.head, _hq);
+  applyRig(o, 'head', p.head, _hq);
   placeSeg(C.neck, _neck, local(_hq, p.head, 0, -0.07, 0.01, _c));
 
   // arms and hands
   const arms: [string, THREE.Vector3, THREE.Vector3, THREE.Vector3, number, boolean][] = [
-    ['l', p.lSh, p.lEl, p.lHa, -1, !!limbs.lh.hold && !limbs.lh.anim],
-    ['r', p.rSh, p.rEl, p.rHa, 1, !!limbs.rh.hold && !limbs.rh.anim],
+    ['l', p.lSh, p.lEl, p.lHa, -1, gripL],
+    ['r', p.rSh, p.rEl, p.rHa, 1, gripR],
   ];
   for (const [k, sh, el, ha, sg, gripping] of arms) {
     C[k + 'Delt'].position.copy(sh).addScaledVector(_up, 0.012);

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { mulberry32, hash3, smooth } from '../core/math';
 import { vnoise, fbm } from '../core/noise';
-import { SUMMIT } from '../config';
+import { SUMMIT, WIDE, LANES, laneX } from '../config';
 
 // bedding layers: rounded bulges separated by horizontal creases (like real limestone/sandstone walls)
 const BANDS: { y: number; tilt: number; amp: number }[] = [];
@@ -32,13 +32,16 @@ function bandProfile(x: number, y: number) {
 }
 
 export interface Crack { x0: number; y0: number; y1: number; ph: number }
-export const CRACKS: Crack[] = [
+const BASE_CRACKS: Crack[] = [
   { x0: -1.6, y0: 1.4, y1: 9.5, ph: 0.3 },
   { x0: 1.3, y0: 3.8, y1: 14, ph: 1.7 },
   { x0: -0.4, y0: 15.6, y1: 23.6, ph: 2.9 },
   { x0: 2.3, y0: 17, y1: 24, ph: 4.1 },
   { x0: -2.5, y0: 10, y1: 19, ph: 5.2 },
 ];
+/** Solo: the cracks above. A wide (room) wall gets the middle three in every lane, shifted a little per lane. */
+export const CRACKS: Crack[] = LANES === 1 ? BASE_CRACKS
+  : Array.from({ length: LANES }, (_, i) => BASE_CRACKS.slice(0, 3).map(c => ({ ...c, x0: c.x0 * 0.55 + laneX(i), ph: c.ph + i * 1.3 }))).flat();
 export function crackX(c: Crack, y: number) { return c.x0 + 0.35 * Math.sin(y * 0.55 + c.ph) + 0.15 * Math.sin(y * 1.7 + c.ph * 2); }
 function crackDepth(x: number, y: number) {
   let d = 0;
@@ -50,9 +53,9 @@ function crackDepth(x: number, y: number) {
   return d;
 }
 
-/** The spire curves back at the sides, with buttresses framing the climbing zone. */
+/** The spire curves back at the sides, with buttresses framing the climbing zone. A wide wall has a flat middle 2·WIDE across. */
 function zBase(x: number) {
-  const r = 11, ax = Math.abs(x), xx = Math.min(ax, r - 0.01);
+  const r = 11, ax = Math.max(0, Math.abs(x) - WIDE), xx = Math.min(ax, r - 0.01);
   return -10 + Math.sqrt(r * r - xx * xx) - 1 + 1.1 * smooth(4.6, 7.5, ax) * (1 - smooth(8.5, 10.5, ax));
 }
 /** Big features by height: slab at the bottom, overhang around 13 m, bulge at 20 m. */
@@ -68,7 +71,7 @@ export function surfRaw(x: number, y: number) {
 }
 
 /* ---- the height field the face mesh is built from ---- */
-export const GX0 = -10.8, GS = 0.3, GY0 = -1.5, GNX = 72;
+export const GS = 0.3, GX0 = -10.8 - WIDE, GY0 = -1.5, GNX = 72 + Math.round((2 * WIDE) / GS);
 export const GNY = Math.round((SUMMIT - GY0) / GS), GW = GNX + 1;
 export const HZ = new Float32Array(GW * (GNY + 1));
 for (let j = 0; j <= GNY; j++) for (let i = 0; i <= GNX; i++) {
@@ -121,7 +124,8 @@ export function groundH(x: number, z: number) {
 export const LIP_R = 11.25;
 export const LIP_CZ = (() => {
   let zmax = -99;
-  for (let x = -3; x <= 3; x += 0.1) zmax = Math.max(zmax, surf(x, SUMMIT - 0.3));
+  for (let x = -3 - WIDE; x <= 3 + WIDE; x += 0.1) zmax = Math.max(zmax, surf(x, SUMMIT - 0.3));
   return zmax + 0.12 - LIP_R;
 })();
-export function lipFrontZ(x: number) { return LIP_CZ + Math.sqrt(LIP_R * LIP_R - x * x); }
+/** Front edge of the summit lip at x (a wide wall's lip is a stadium: straight across the middle 2·WIDE). */
+export function lipFrontZ(x: number) { const ax = Math.max(0, Math.abs(x) - WIDE); return LIP_CZ + Math.sqrt(LIP_R * LIP_R - ax * ax); }

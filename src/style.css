@@ -105,3 +105,38 @@
   /* medium windows: the centred hint would overlap the bottom-left panel, so lift it (and the toast) above it */
   @media (max-width:1100px) and (min-width:601px){ #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)} #toast{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 222px)} }
   @media (max-width:600px){ #height{font-size:24px} #timer{font-size:20px} #timerBox{min-width:100px;padding:5px 10px 6px} #grips{width:auto;flex:1;max-width:300px;padding:8px 10px} #limbPad{grid-template-columns:repeat(2,58px)} #limbPad button{height:46px} #hint{font-size:12.5px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 160px)} #toast{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 236px)} }
+
+  /* rooms: the top-right button and its panel */
+  .rightcol{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+  #btnRoom{position:relative;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 12px;border-radius:12px;background:var(--panel);border:1px solid rgba(255,255,255,.14);font-size:14px;font-weight:700;letter-spacing:.02em;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  #btnRoom .ri{font-size:18px;line-height:1}
+  #btnRoom.on{border-color:rgba(91,227,154,.7);box-shadow:0 0 0 2px rgba(91,227,154,.25)}
+  #roomCount{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#5be39a;color:#10261a;font:800 11px/19px system-ui,sans-serif;font-style:normal}
+  .card.room{position:relative;max-width:420px}
+  .room h1{font-size:28px;letter-spacing:.02em}
+  .room .lead{margin:6px 0 14px;opacity:.75;font-size:14px}
+  .room .x{position:absolute;top:10px;right:10px;width:44px;height:44px;border:0;border-radius:12px;background:transparent;font-size:18px;opacity:.7}
+  .room .field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.9}
+  .room input{font:inherit;font-size:16px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:11px 12px;min-height:44px;outline:none;user-select:text;-webkit-user-select:text;width:100%}
+  .room input:focus{border-color:var(--accent)}
+  .room .or{display:flex;align-items:center;gap:10px;margin:14px 0 10px;font-size:12px;opacity:.65;text-transform:uppercase;letter-spacing:.1em}
+  .room .or::before,.room .or::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.2)}
+  .room .joinrow,.room .linkrow{display:flex;gap:8px}
+  .room #roomCodeIn{font-weight:800;letter-spacing:.35em;text-transform:uppercase;text-align:center}
+  .room .joinrow button,.room .linkrow button,.room .codebox button{flex:none;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.12);font-weight:700}
+  .room .codebox{display:flex;align-items:center;gap:12px;padding:10px 12px;margin-bottom:10px;border-radius:14px;background:rgba(255,154,60,.12);border:1px solid rgba(255,154,60,.35)}
+  .room .codebox span{font-size:11px;letter-spacing:.14em;opacity:.75;width:44px;line-height:1.2}
+  .room .codebox b{flex:1;font-size:32px;letter-spacing:.22em;color:var(--accent);font-variant-numeric:tabular-nums}
+  .room #roomLink{font-size:13px;opacity:.85}
+  .room .share,.room .leave{display:block;width:100%;min-height:44px;margin-top:10px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);font-weight:700}
+  .room .leave{background:transparent;border-color:rgba(255,90,79,.5);color:#ffb3ab}
+  .room .plhead{display:flex;justify-content:space-between;margin:16px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+  .room .plist{display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow:auto}
+  .room .prow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.06);font-size:14px}
+  .room .prow i{width:12px;height:12px;border-radius:50%;flex:none}
+  .room .prow .pn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .room .prow em{font-style:normal;font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.14)}
+  .room .prow .ph{margin-left:auto;opacity:.8;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .room .busy{padding:18px 0;text-align:center;opacity:.85}
+  .room .err{margin-top:10px;color:#ffb3ab;font-size:14px}
+  .room .err:empty{display:none}

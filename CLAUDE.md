@@ -1,6 +1,6 @@
 # Rockclimber: guide for Claude Code
 
-Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeScript, Vite. No backend.
+Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeScript, Vite. The game is static (GitHub Pages). Rooms use our small WebSocket room server (`server/`, on AWS Lightsail; hosting guide in `server/README.md`).
 
 ## Commands
 - `npm run dev`: dev server (http://localhost:5173, also on LAN for phone testing)
@@ -20,7 +20,7 @@ Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The
 - `game/routecheck.ts`: validation. Plays the route with the reference greedy bot (`bestMove`, also `__game.botMove`) and adds helper holds where it gets stuck or would pump out, repeating from the ground until a pass needs no new helper. The bot backs off (steps down/sideways) out of dead ends.
 - `world/bolts.ts`: player-placed clips (`addClip`, `lastClip`; no pre-placed bolts), belayer, rope rendering. Each clip stores the stance it was placed from.
 - `climber/body.ts`: limbs, `solveBody()` (where the pelvis can be given contacts; `ok=false` = out of reach), `contactPos()`, 2-bone IK, `pose` (joint positions).
-- `climber/model.ts`: the 3D character. `renderPose(pose, lookTarget, falling)` places all parts. Replace this file to swap in a rigged glTF character; keep the signature.
+- `climber/model.ts`: the 3D character. `ClimberModel` is one climber; `renderPose(pose, lookTarget, falling)` places the player's own (`localClimber`), and `createClimberModel(color)` makes one for another player in a room. Replace this file to swap in a rigged glTF character; keep the signatures.
 - `game/state.ts`: `game` (mode, stats, selection) and `preview` (placement marker).
 - `game/rules.ts`: `evaluatePlacement()` (is the picked spot valid, and why not; hold categories via `useRule()`), `tryMove()`, `climbPhysics()` (weight distribution, balance, grip fatigue, slips, checkpoints), `toggleClipMode()`/`evaluateClip()`/`placeClip()` (B: place a clip anywhere in reach, rope-loading cooldown, `CLIP` in config), `updateClimb()`.
 - `game/fall.ts`: verlet ragdoll, rope catch at the last clip, respawn in the stance that clip was placed from (else last ledge, else ground).
@@ -29,6 +29,8 @@ Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The
 - `input/pointer.ts`: picking (`rockHit` raycast), tap/drag/pinch/keyboard, live preview.
 - `input/camera.ts`: follow camera; the shadow camera follows the focus.
 - `ui/hud.ts` (DOM overlay), `ui/markers.ts` (rings + placement marker), `fx/chalk.ts`.
+- `net/room.ts`: rooms, through the room server (`server/room-server.mjs`, URL `ROOM.server` from `VITE_ROOM_SERVER` / the `ROOM_SERVER_URL` repo variable; dev: `npm run room-server`, ws://<host>:8080; no server → no Create Room button). A room plays on the wide wall (`?lanes=4`, `LANES`/`laneX`/`WIDE` in config): one lane and route per player, side by side. `lanes` only counts next to `?room=`/`?create=`; playing alone is always the normal-size rock, and leaving/losing a room reloads onto it. Creating from the solo wall reloads with `?create=1`; then the URL is `?room=CODE…` (a reload rejoins). Rooms stay open while anyone is in them. The team is on one rope (`team` in state): clips are shared (`addTeamClip`, shared clip wait), `ropeTargets()` gives the rope's ends (whoever clipped last + every harness in lane order), and a fall pulls everyone off who isn't standing on the ground/a ledge (`fall.pulled`). Each player respawns in their own stance from when the last clip went in (`Bolt.stance`). Other players are drawn with `createClimberModel(color)` plus a name tag. `ui/roompanel.ts`: the Create Room button (top right) and its panel. Settings in `ROOM` (config).
+- Solo (1 lane) must generate exactly the same wall and holds as before for every seed: lane code paths keep the solo case identical.
 
 Game modes: `'title' | 'climb' | 'mantle' | 'falling' | 'topout'`. Standing on the ground or a ledge with no limb selected, ← → walk (`walk()` in `rules.ts`).
 

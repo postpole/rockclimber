@@ -8,13 +8,13 @@ import * as THREE from 'three';
 import { renderer, scene, camera } from './render/stage';
 import { buildEnvironment, updateEnvironment } from './world/environment';
 import { holds } from './world/holds';
-import { generateRoute, spine } from './world/route';
+import { generateRoute, spine, laneStarts, routeStart } from './world/route';
 import { validateRoute, bestMove, resetBotMemory } from './game/routecheck';
 import { ROUTE } from './config';
 import { buildBolts, buildBelayer, updateRope, bolts } from './world/bolts';
 import { surf, clearOfRock } from './world/terrain';
 import { limbs, body, pose, LIMB_IDS, buildClimbPose, currentContacts, contactPos } from './climber/body';
-import { buildClimberModel, renderPose, harnessPt } from './climber/model';
+import { buildClimberModel, renderPose } from './climber/model';
 import { game, preview, kbAim } from './game/state';
 import { updateClimb, resetGame, select, tryMove, evaluatePlacement, useRule, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, standOn, findStanceNear, setStance } from './game/rules';
 import { updateFall, startFall } from './game/fall';
@@ -26,12 +26,17 @@ import { buildMarkers, updateMarkers } from './ui/markers';
 import { cam, updateCamera } from './input/camera';
 import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
 import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
+import { initRoom, updateRoom, room, ropeTargets } from './net/room';
+import { setupRoomPanel } from './ui/roompanel';
 
 buildEnvironment();
 buildBolts(); // no pre-placed bolts: players place their own clips
 generateRoute();
-const routeCheck = validateRoute();
-if (!routeCheck.ok) console.warn('Route check failed', ROUTE, routeCheck);
+// validate every lane's route (solo: one), then start in the first lane (a room player moves to their own)
+const routeChecks = laneStarts.map(x => { routeStart.x = x; return validateRoute(); });
+const routeCheck = routeChecks[0];
+routeChecks.forEach((rc, i) => { if (!rc.ok) console.warn(`Route check failed (lane ${i})`, ROUTE, rc); });
+routeStart.x = laneStarts[0];
 resetBotMemory();
 buildBelayer();
 buildClimberModel();
@@ -39,6 +44,8 @@ buildMarkers();
 initHUD();
 setupInput();
 setupKeyboardAim();
+setupRoomPanel();
+initRoom();
 resetGame();
 buildClimbPose(body.P, currentContacts());
 
@@ -65,7 +72,8 @@ function frame() {
   else updateClimb(dt, t); // title: climber stands at the base
 
   renderPose(pose, lookTarget(), game.state === 'falling');
-  updateRope(harnessPt.clone());
+  updateRoom(dt); // other players (their harnesses are on the team rope)
+  { const rt = ropeTargets(); updateRope(rt.leader.clone(), rt.team); }
   updateCamera(dt, t);
   updatePreview();
   updateKeyboardAim(dt);
@@ -81,6 +89,6 @@ frame();
 
 // Debug/test hook (used by automated play-tests). Safe to remove for release.
 (window as any).__game = {
-  camera, renderer, scene, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, botMove: bestMove, holds, body, pose, bolts, cam,
+  camera, renderer, scene, room, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, routeChecks, laneStarts, botMove: bestMove, holds, body, pose, bolts, cam,
   select, tryMove, evaluatePlacement, useRule, rockHit, placeAt, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
 };

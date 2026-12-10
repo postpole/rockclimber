@@ -1,9 +1,12 @@
-/** Falling: the climber becomes a verlet ragdoll, the rope catches at the last clip you placed, then you're put back where you clipped. */
+/**
+ * Falling: the climber becomes a verlet ragdoll, the rope catches at the last clip, then you're put back where you were
+ * when it went in. In a room the team is on one rope: when anyone falls, everyone on the wall is pulled off (pulled).
+ */
 import * as THREE from 'three';
 import { V, lerp } from '../core/math';
 import { LEDGES, FALL_TIME, onShelf } from '../config';
 import { surf } from '../world/terrain';
-import { lastClip } from '../world/bolts';
+import { lastClip, bolts } from '../world/bolts';
 import { limbs, body, LIMB_IDS, pose, POSE_KEYS } from '../climber/body';
 import type { PoseKey } from '../climber/body';
 import { game } from './state';
@@ -17,11 +20,14 @@ interface Ragdoll {
   q: Record<PoseKey, THREE.Vector3>;
   links: [PoseKey, PoseKey, number][];
   bolt: Bolt | null;
+  /** Where the rope holds you: the clip, or (for a teammate's clip far to the side) a point above you at its height. */
+  anchor: THREE.Vector3;
   len: number;
   maxLen: number;
 }
 
-export const fall = { rag: null as Ragdoll | null, t: 0 };
+/** pulled: this fall was caused by a teammate falling (so it isn't passed on again). */
+export const fall = { rag: null as Ragdoll | null, t: 0, pulled: false };
 
 const RAG_LINKS: [PoseKey, PoseKey][] = [
   ['head', 'chest'], ['chest', 'pelvis'], ['lSh', 'rSh'], ['lSh', 'chest'], ['rSh', 'chest'], ['lSh', 'pelvis'], ['rSh', 'pelvis'],
@@ -30,8 +36,8 @@ const RAG_LINKS: [PoseKey, PoseKey][] = [
   ['head', 'lSh'], ['head', 'rSh'], ['lSh', 'rHip'], ['rSh', 'lHip'],
 ];
 
-export function startFall(reason?: string) {
-  game.state = 'falling'; game.falls++; fall.t = 0; game.clipMode = false;
+export function startFall(reason?: string, pulled = false) {
+  game.state = 'falling'; game.falls++; fall.t = 0; game.clipMode = false; fall.pulled = pulled;
   select(null);
   toast(reason || 'Falling!', 'bad');
   const p = {} as Ragdoll['p'], q = {} as Ragdoll['q'];
@@ -40,8 +46,13 @@ export function startFall(reason?: string) {
     q[k] = pose[k].clone().add(V((Math.random() - 0.5) * 0.006, 0.004, -0.014)); // small push away from the wall
   }
   const bolt = lastClip();
-  const len = bolt ? p.pelvis.distanceTo(bolt.ropePt) + 0.6 : 0; // rope out + slack
-  fall.rag = { p, q, links: RAG_LINKS.map(([a, b]) => [a, b, p[a].distanceTo(p[b])] as [PoseKey, PoseKey, number]), bolt, len, maxLen: len + 0.45 };
+  const anchor = V();
+  if (bolt) { // a clip far to the side (a teammate's lane): the team rope holds you from above instead of swinging you across
+    anchor.copy(bolt.ropePt);
+    if (Math.abs(anchor.x - p.pelvis.x) > 1.2) { anchor.x = p.pelvis.x + Math.sign(anchor.x - p.pelvis.x) * 1.2; anchor.z = surf(anchor.x, anchor.y) + 0.05; }
+  }
+  const len = bolt ? p.pelvis.distanceTo(anchor) + 0.6 : 0; // rope out + slack
+  fall.rag = { p, q, links: RAG_LINKS.map(([a, b]) => [a, b, p[a].distanceTo(p[b])] as [PoseKey, PoseKey, number]), bolt, anchor, len, maxLen: len + 0.45 };
   for (const id of LIMB_IDS) { limbs[id].hold = null; limbs[id].anim = null; limbs[id].holdPos = null; }
 }
 
@@ -60,8 +71,8 @@ function stepRagdoll(rag: Ragdoll, dt: number) {
       pa.addScaledVector(d, k); pb.addScaledVector(d, -k);
     }
     if (rag.bolt) {
-      const pel = rag.p.pelvis, d = _d.subVectors(pel, rag.bolt.ropePt), len = d.length();
-      if (len > rag.len) { pel.copy(rag.bolt.ropePt).addScaledVector(d, rag.len / len); rag.len = Math.min(rag.maxLen, rag.len + 0.0015); } // dynamic rope stretch
+      const pel = rag.p.pelvis, d = _d.subVectors(pel, rag.anchor), len = d.length();
+      if (len > rag.len) { pel.copy(rag.anchor).addScaledVector(d, rag.len / len); rag.len = Math.min(rag.maxLen, rag.len + 0.0015); } // dynamic rope stretch
     }
     for (const k of POSE_KEYS) {
       const p = rag.p[k], q = rag.q[k];
@@ -87,10 +98,12 @@ export function updateFall(dt: number) {
   if (fall.t > FALL_TIME) respawn();
 }
 
-/** Back where you placed the clip that caught you; with no clip, the last ledge, else the ground. */
+/** Back where you were when the clip that caught you went in (or an earlier one); with none, the last ledge, else the ground. */
 function respawn() {
   const b = fall.rag && fall.rag.bolt;
-  if (b) setStance(b.stance.holds, b.stance.P);
+  let st = null;
+  if (b) for (let i = bolts.indexOf(b); i >= 0 && !st; i--) st = bolts[i].stance;
+  if (st) setStance(st.holds, st.P);
   else if (game.checkpoint != null) standOn('ledge', game.checkpoint, game.checkpointX);
   else standOn('ground', undefined, routeStart.x);
   fall.rag = null;

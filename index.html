@@ -25,10 +25,13 @@
         <div id="timer">0:00.0</div>
       </div>
     </div>
-    <div class="btns">
-      <button id="btnCam" title="Recenter camera (R)">◎</button>
-      <button id="btnHelp" title="How to play (H)">?</button>
-      <button id="btnRestart" title="Restart climb">↺</button>
+    <div class="rightcol">
+      <div class="btns">
+        <button id="btnCam" title="Recenter camera (R)">◎</button>
+        <button id="btnHelp" title="How to play (H)">?</button>
+        <button id="btnRestart" title="Restart climb">↺</button>
+      </div>
+      <button id="btnRoom" title="Climb with friends"><span class="ri">👥</span><span id="roomBtnTxt">Create Room</span><i id="roomCount"></i></button>
     </div>
   </div>
   <div id="progress">
@@ -193,6 +196,30 @@
       </div>
     </div>
     <button class="big" id="btnStart">Start climbing</button>
+  </div>
+</div>
+
+<div id="roomPanel" class="overlay hidden">
+  <div class="card room">
+    <button class="x" id="roomClose" aria-label="Close">✕</button>
+    <h1 id="roomTitle">👥 Climb together</h1>
+    <p class="lead" id="roomLead">A wider rock with a lane each, roped together: share clips, and if one falls, everyone falls.</p>
+    <div id="roomOff">
+      <label class="field"><span>Room name</span><input id="roomNameIn" maxlength="24" placeholder="e.g. Saturday crew" autocomplete="off" enterkeyhint="done"></label>
+      <button class="big" id="btnCreateRoom">Create a room</button>
+      <div class="or"><span>or join with a code</span></div>
+      <div class="joinrow"><input id="roomCodeIn" placeholder="CODE" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go"><button id="btnJoinRoom">Join</button></div>
+    </div>
+    <div id="roomBusy" class="busy">Connecting…</div>
+    <div id="roomOn">
+      <div class="codebox"><span>ROOM CODE</span><b id="roomCode">-----</b><button id="btnCopyCode">Copy</button></div>
+      <div class="linkrow"><input id="roomLink" readonly aria-label="Room link"><button id="btnCopyLink">Copy link</button></div>
+      <button id="btnShareRoom" class="share">Share link…</button>
+      <div class="plhead"><span>In this room</span><span id="roomCountTxt"></span></div>
+      <div class="plist" id="roomPlayers"></div>
+      <button id="btnLeaveRoom" class="leave">Leave room</button>
+    </div>
+    <div id="roomErr" class="err"></div>
   </div>
 </div>
 
