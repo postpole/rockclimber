@@ -9,14 +9,14 @@ import { renderer, scene, camera } from './render/stage';
 import { buildEnvironment, updateEnvironment } from './world/environment';
 import { holds } from './world/holds';
 import { generateRoute, spine } from './world/route';
-import { validateRoute, bestMove } from './game/routecheck';
+import { validateRoute, bestMove, resetBotMemory } from './game/routecheck';
 import { ROUTE } from './config';
 import { buildBolts, buildBelayer, updateRope, bolts } from './world/bolts';
 import { surf, clearOfRock } from './world/terrain';
 import { limbs, body, pose, LIMB_IDS, buildClimbPose, currentContacts, contactPos } from './climber/body';
 import { buildClimberModel, renderPose, harnessPt } from './climber/model';
 import { game, preview, kbAim } from './game/state';
-import { updateClimb, resetGame, select, tryMove, evaluatePlacement, useRule, chalkUp, letGo, clipBolt, boltInReach, standingOn, walk, standOn, findStanceNear, setStance } from './game/rules';
+import { updateClimb, resetGame, select, tryMove, evaluatePlacement, useRule, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, standOn, findStanceNear, setStance } from './game/rules';
 import { updateFall, startFall } from './game/fall';
 import { updateTopout } from './game/topout';
 import { updateMantle } from './game/mantle';
@@ -28,10 +28,11 @@ import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
 import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
 
 buildEnvironment();
-buildBolts(); // first: the route's spine is pulled towards the bolt line
+buildBolts(); // no pre-placed bolts: players place their own clips
 generateRoute();
 const routeCheck = validateRoute();
 if (!routeCheck.ok) console.warn('Route check failed', ROUTE, routeCheck);
+resetBotMemory();
 buildBelayer();
 buildClimberModel();
 buildMarkers();
@@ -81,5 +82,5 @@ frame();
 // Debug/test hook (used by automated play-tests). Safe to remove for release.
 (window as any).__game = {
   camera, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, botMove: bestMove, holds, body, pose, bolts, cam,
-  select, tryMove, evaluatePlacement, useRule, rockHit, placeAt, chalkUp, letGo, clipBolt, boltInReach, standingOn, walk, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
+  select, tryMove, evaluatePlacement, useRule, rockHit, placeAt, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
 };

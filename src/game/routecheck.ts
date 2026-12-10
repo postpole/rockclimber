@@ -4,11 +4,10 @@
  * Deterministic, so the same seed still gives the same route. Keeps the CLAUDE.md promise that a greedy bot
  * reaches the top with zero falls.
  */
-import { clamp } from '../core/math';
+import { V, clamp } from '../core/math';
 import { GRIP, SUMMIT } from '../config';
 import { holds, FLAT_TYPES, HOLD_TYPES, removeLastHold } from '../world/holds';
 import { placeHold, routeStart } from '../world/route';
-import { bolts } from '../world/bolts';
 import { limbs, body, LIMB_IDS, contactPos, currentContacts, solveBody, bodyFrame, BF } from '../climber/body';
 import { evaluatePlacement, standOn } from './rules';
 import type { Hold, LimbId } from '../types';
@@ -43,20 +42,43 @@ function gripStep(grip: Record<'lh' | 'rh', number>) {
   }
 }
 
-function nextBoltX(y: number) { let b = null as null | { x: number; y: number }; for (const k of bolts) if (k.y > y - 0.3 && (!b || k.y < b.y)) b = k; return b && b.y - y < 2.5 ? b.x : body.P.x; }
 
-/** A move the bot will make: upward (0.12–1.3 m above where that limb is), valid, and the other limbs still hold on. */
-function canTake(id: LimbId, h: Hold) {
+/**
+ * A move the bot will make: valid, the other limbs still hold on, and at least minRise above where that limb is
+ * (0.12 for normal upward moves; negative for a step down/sideways to get out of a dead end).
+ */
+function canTake(id: LimbId, h: Hold, minRise = 0.12) {
   const l = limbs[id], cy = l.hold ? l.hold.y : l.hand ? body.P.y : 0;
-  if (h.y < cy + 0.12 || h.y > cy + 1.3 || h.type === 'ground') return false;
+  if (h === l.hold || h.y < cy + minRise || h.y > cy + 1.3 || h.type === 'ground') return false;
   const rest = LIMB_IDS.filter(o => o !== id && limbs[o].hold);
   if (!rest.some(o => limbs[o].hand || FLAT_TYPES.has(limbs[o].hold!.type))) return false;
+  // standing with both hands free (ground, ledge): get a hand on the wall before stepping a foot up
+  if (!l.hand && !limbs.lh.hold && !limbs.rh.hold) return false;
+  // feet stay below the hands (feet up level with your hands is a dead end: nothing left to reach)
+  if (!l.hand && !FLAT_TYPES.has(h.type)) {
+    const lowHand = Math.min(limbs.lh.hold?.y ?? 99, limbs.rh.hold?.y ?? 99);
+    if (h.y > lowHand - 0.25) return false;
+  }
   return evaluatePlacement(id, { point: h.pos, hold: h }).ok;
 }
 
-/** The reference bot's next move (also used by automated play-tests via window.__game.botMove). */
+/**
+ * The reference bot's next move (also used by automated play-tests via window.__game.botMove):
+ * the best upward move, or if there's none, a step down/sideways that opens one up (like a climber backing off).
+ */
 export function bestMove(): { id: LimbId; h: Hold } | null {
-  const P = body.P, tx = nextBoltX(P.y);
+  const k = stanceKey();
+  visits.set(k, (visits.get(k) ?? 0) + 1);
+  return upMove() ?? escapeMove();
+}
+
+/** Stances the bot has been in (and how often), so backing off can't loop forever. */
+const visits = new Map<string, number>();
+const stanceKey = () => LIMB_IDS.map(id => limbs[id].hold?.id ?? -1).join(',');
+export function resetBotMemory() { visits.clear(); }
+
+function upMove(): { id: LimbId; h: Hold } | null {
+  const P = body.P;
   let best: { id: LimbId; h: Hold; sc: number } | null = null;
   for (const id of LIMB_IDS) {
     const l = limbs[id], cur = l.hold, cy = cur ? cur.y : l.hand ? P.y : 0;
@@ -64,8 +86,34 @@ export function bestMove(): { id: LimbId; h: Hold } | null {
       if (h.y < cy + 0.12 || h.y > cy + 1.3) continue; // cheap pre-filter before the full check
       if (!canTake(id, h)) continue;
       const lag = l.hand ? P.y + 0.9 - cy : P.y - 0.5 - cy;
-      const sc = (h.y - cy) * 0.6 + lag * 0.8 + (Q[h.type] ?? 0) - Math.abs(h.x - P.x - l.side * 0.2) * 0.5 - Math.abs(h.x - tx) * 0.15;
+      const sc = (h.y - cy) * 0.6 + lag * 0.8 + (Q[h.type] ?? 0) - Math.abs(h.x - P.x - l.side * 0.2) * 0.5;
       if (!best || sc > best.sc) best = { id, h, sc };
+    }
+  }
+  return best;
+}
+
+const _saveP = V();
+/** No upward move: try each down/sideways move, keep the one after which the best upward move gains the most. */
+function escapeMove(): { id: LimbId; h: Hold } | null {
+  const saved = LIMB_IDS.map(id => [limbs[id].hold, limbs[id].holdPos] as const);
+  _saveP.copy(body.P);
+  let best: { id: LimbId; h: Hold; sc: number } | null = null;
+  for (const id of LIMB_IDS) {
+    const l = limbs[id], cur = l.hold, cy = cur ? cur.y : l.hand ? body.P.y : 0;
+    if (!cur) continue;
+    for (const h of holds) {
+      if (h.y < cy - 0.6 || h.y > cy + 0.12 || Math.abs(h.x - cur.x) > 1.0) continue;
+      if (!canTake(id, h, -0.6)) continue;
+      l.hold = h; l.holdPos = contactPos(h, id); settle();
+      const next = (visits.get(stanceKey()) ?? 0) >= 2 ? null : upMove(); // been here twice already: a loop
+      // the follow-up must not just undo this step
+      if (next && !(next.id === id && next.h === cur)) {
+        const sc = next.h.y - (limbs[next.id].hold?.y ?? body.P.y) - (cy - h.y) * 0.5;
+        if (!best || sc > best.sc) best = { id, h, sc };
+      }
+      l.hold = cur; l.holdPos = saved[LIMB_IDS.indexOf(id)][1];
+      body.P.copy(_saveP); bodyFrame(body.P, currentContacts(), BF);
     }
   }
   return best;
@@ -100,11 +148,28 @@ function addHelper(n: number, rest: boolean): boolean {
 /** What the bot was holding when it gave up (for debugging a seed). */
 function stance() { return LIMB_IDS.map(id => `${id}:${held(id) ? held(id)!.type + '@' + held(id)!.x.toFixed(2) + ',' + held(id)!.y.toFixed(2) : '-'}`).join(' '); }
 
+/**
+ * Validate the route: play it from the ground, adding helpers where the bot gets stuck. Helpers change the wall the
+ * bot sees earlier on too, so repeat from the ground until a whole pass needs no new helper: that final pass is
+ * exactly the climb the reference bot makes on the finished wall.
+ */
 export function validateRoute(maxHelpers = 60): RouteCheck {
   const t0 = performance.now();
   helperYs.length = 0;
+  let total = 0, r: RouteCheck = { ok: false, moves: 0, helpers: 0, ms: 0, helperYs };
+  for (let pass = 0; pass < 8; pass++) {
+    r = runPass(maxHelpers - total);
+    total += r.helpers;
+    if (!r.ok || r.helpers === 0) break;
+  }
+  return { ...r, helpers: total, ms: performance.now() - t0, helperYs };
+}
+
+function runPass(maxHelpers: number): RouteCheck {
+  const t0 = performance.now();
   standOn('ground', undefined, routeStart.x);
   settle();
+  resetBotMemory();
   const grip = { lh: 100, rh: 100 };
   let moves = 0, helpers = 0, chalk = GRIP.chalkUses;
   while (moves < 700) {
@@ -115,7 +180,8 @@ export function validateRoute(maxHelpers = 60): RouteCheck {
       standOn('ledge', a.y, (a.x + b.x) / 2); settle(); chalk = GRIP.chalkUses; continue;
     }
     const mv = bestMove();
-    if (!mv) {
+    if (!mv || (visits.get(stanceKey()) ?? 0) > 3) {
+      resetBotMemory();
       if (helpers >= maxHelpers || !addHelper(helpers, false)) return { ok: false, moves, helpers, ms: performance.now() - t0, helperYs, stuckAt: body.P.y, stance: stance() };
       helpers++; continue;
     }

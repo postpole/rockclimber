@@ -19,16 +19,26 @@ export const game = {
   balanceT: 0,
   /** Seconds until the next bolt can be clipped (rope loading after a clip). */
   clipCooldown: 0,
+  /** Placing a clip (B): the cyan clip marker follows the pointer / arrow keys. */
+  clipMode: false,
+  /** x of the last ledge checkpoint stood on. */
+  checkpointX: 0,
   /** Seconds since the summit celebration started, or -1. Drives the camera orbit. */
   celebrateT: -1,
 };
+
+/** The clip marker while placing a clip: cyan when the spot works, red when it doesn't. */
+export const clipPreview = { live: false, ok: false, point: V(), why: '', x: 0, y: 0, kb: false };
 
 /** The placement marker: white when the picked spot works, red when it doesn't. */
 export const preview = { live: false, ok: false, point: V(), flash: 0, why: '' };
 
 export function resetStats() {
-  Object.assign(game, { moves: 0, falls: 0, time: 0, started: false, best: 0, chalk: GRIP.chalkUses, checkpoint: null, pumpWarned: false, balanceT: 0, clipCooldown: 0, celebrateT: -1 });
+  Object.assign(game, { moves: 0, falls: 0, time: 0, started: false, best: 0, chalk: GRIP.chalkUses, checkpoint: null, pumpWarned: false, balanceT: 0, clipCooldown: 0, clipMode: false, checkpointX: 0, celebrateT: -1 });
 }
 
-/** Arrow-key limb control: the selected limb is lifted and held at p (wall coords x/y, velocity vx/vy). */
-export const kbAim = { active: false, limb: null as LimbId | null, x: 0, y: 0, vx: 0, vy: 0, p: V() };
+/**
+ * Arrow-key limb control. lx/ly is where the lifted limb is (wall coords, kept within reach), x/y the marker on it
+ * (the same point once each frame is done), vx/vy its velocity, and p the limb point in 3D.
+ */
+export const kbAim = { active: false, limb: null as LimbId | null, x: 0, y: 0, vx: 0, vy: 0, lx: 0, ly: 0, p: V() };

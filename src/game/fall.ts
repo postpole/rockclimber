@@ -1,13 +1,13 @@
-/** Falling: the climber becomes a verlet ragdoll, the rope catches at the last clipped bolt, then respawn. */
+/** Falling: the climber becomes a verlet ragdoll, the rope catches at the last clip you placed, then you're put back where you clipped. */
 import * as THREE from 'three';
 import { V, lerp } from '../core/math';
-import { LEDGES, FALL_TIME } from '../config';
+import { LEDGES, FALL_TIME, onShelf } from '../config';
 import { surf } from '../world/terrain';
-import { bolts, setClipped, highestClippedBolt } from '../world/bolts';
+import { lastClip } from '../world/bolts';
 import { limbs, body, LIMB_IDS, pose, POSE_KEYS } from '../climber/body';
 import type { PoseKey } from '../climber/body';
 import { game } from './state';
-import { select, findStanceNear, standOn } from './rules';
+import { select, standOn, setStance } from './rules';
 import { routeStart } from '../world/route';
 import { toast, setFade } from '../ui/hud';
 import type { Bolt } from '../types';
@@ -31,7 +31,7 @@ const RAG_LINKS: [PoseKey, PoseKey][] = [
 ];
 
 export function startFall(reason?: string) {
-  game.state = 'falling'; game.falls++; fall.t = 0;
+  game.state = 'falling'; game.falls++; fall.t = 0; game.clipMode = false;
   select(null);
   toast(reason || 'Falling!', 'bad');
   const p = {} as Ragdoll['p'], q = {} as Ragdoll['q'];
@@ -39,7 +39,7 @@ export function startFall(reason?: string) {
     p[k] = pose[k].clone();
     q[k] = pose[k].clone().add(V((Math.random() - 0.5) * 0.006, 0.004, -0.014)); // small push away from the wall
   }
-  const bolt = highestClippedBolt();
+  const bolt = lastClip();
   const len = bolt ? p.pelvis.distanceTo(bolt.ropePt) + 0.6 : 0; // rope out + slack
   fall.rag = { p, q, links: RAG_LINKS.map(([a, b]) => [a, b, p[a].distanceTo(p[b])] as [PoseKey, PoseKey, number]), bolt, len, maxLen: len + 0.45 };
   for (const id of LIMB_IDS) { limbs[id].hold = null; limbs[id].anim = null; limbs[id].holdPos = null; }
@@ -68,7 +68,7 @@ function stepRagdoll(rag: Ragdoll, dt: number) {
       if (p.y < 0.05) { p.y = 0.05; q.x = lerp(q.x, p.x, 0.6); q.z = lerp(q.z, p.z, 0.6); }
       for (const L of LEDGES) { // land on ledges
         const top = L + 0.1;
-        if (p.y < top && q.y >= top - 0.02 && Math.abs(p.x) < 3.1 && p.z < surf(p.x, L) + 0.42) { p.y = top; q.x = lerp(q.x, p.x, 0.6); q.z = lerp(q.z, p.z, 0.6); }
+        if (p.y < top && q.y >= top - 0.02 && onShelf(p.x) && p.z < surf(p.x, L) + 0.42) { p.y = top; q.x = lerp(q.x, p.x, 0.6); q.z = lerp(q.z, p.z, 0.6); }
       }
       const zmin = surf(p.x, p.y) + 0.07;
       if (p.z < zmin) { p.z = zmin; q.x = lerp(q.x, p.x, 0.3); q.y = lerp(q.y, p.y, 0.15); }
@@ -87,15 +87,12 @@ export function updateFall(dt: number) {
   if (fall.t > FALL_TIME) respawn();
 }
 
-/** Hang just below the bolt that caught you, else the last ledge, else the ground. */
+/** Back where you placed the clip that caught you; with no clip, the last ledge, else the ground. */
 function respawn() {
-  let ok = false;
   const b = fall.rag && fall.rag.bolt;
-  if (b) ok = findStanceNear(b.y - 0.45, b.x);
-  if (!ok && game.checkpoint != null) { standOn('ledge', game.checkpoint); ok = true; }
-  if (!ok) standOn('ground', undefined, routeStart.x);
-  const limitY = b && ok ? b.y + 0.01 : body.P.y + 0.15;
-  for (const bb of bolts) if (bb.clipped && bb.y > limitY) setClipped(bb, false);
+  if (b) setStance(b.stance.holds, b.stance.P);
+  else if (game.checkpoint != null) standOn('ledge', game.checkpoint, game.checkpointX);
+  else standOn('ground', undefined, routeStart.x);
   fall.rag = null;
   game.state = 'climb';
   game.pumpWarned = false;

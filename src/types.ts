@@ -67,6 +67,8 @@ export interface Bolt {
   ropePt: THREE.Vector3;
   draw: THREE.Object3D;
   clipped: boolean;
+  /** Where the climber was when they placed this clip: a fall caught by it puts them back here. */
+  stance: { holds: Partial<Record<LimbId, Hold>>; P: THREE.Vector3 };
 }
 
 export interface RockHit {

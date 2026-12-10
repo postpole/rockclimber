@@ -8,7 +8,7 @@ Low-poly rock climbing game for desktop + mobile browsers. three.js 0.160, TypeS
 - `npm run typecheck`: types only
 
 ## Coordinate system
-Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The climber faces `-z`. The summit lip is at `SUMMIT` (24.6). Ledges at `LEDGES` (8, 16).
+Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The climber faces `-z`. The summit lip is at `SUMMIT` (24.6). Ledges at `LEDGES` (8, 16); each is two shelves with an open gap in the middle (`LEDGE`, `onShelf()` in config).
 
 ## Architecture (src/)
 - `main.ts`: builds everything, then runs the loop: state update → pose → `renderPose` + rope → camera → preview/markers → HUD → render.
@@ -17,13 +17,13 @@ Metres. `x` across the wall, `y` up, `z` out of the wall towards the camera. The
 - `world/environment.ts`: builds the face mesh from `HZ` plus all scenery. `env` holds refs (face, lip, ground) used for raycasting.
 - `world/holds.ts`: hold shapes and meshes, `grip`/`step` contact points, chalk marks. Every shape has one `use` (`USE_OF`): jug/edge = either, bar = match-hands, crimp/sloper/pocket/pinch = hand, chip = foot, rail = match-feet, horn = shared; ledge = shared, ground = match-feet, top = match-hands. No smearing on bare rock.
 - `world/route.ts`: seeded route generation from `ROUTE` (config): spine → categories by height → rest clusters → distractors. `?seed=` and `?level=easy|normal|hard` in the URL pick the route.
-- `game/routecheck.ts`: validation. Plays the route with the reference greedy bot (`bestMove`, also `__game.botMove`) and adds helper holds where it gets stuck or would pump out.
-- `world/bolts.ts`: bolts/quickdraws, belayer, rope rendering.
+- `game/routecheck.ts`: validation. Plays the route with the reference greedy bot (`bestMove`, also `__game.botMove`) and adds helper holds where it gets stuck or would pump out, repeating from the ground until a pass needs no new helper. The bot backs off (steps down/sideways) out of dead ends.
+- `world/bolts.ts`: player-placed clips (`addClip`, `lastClip`; no pre-placed bolts), belayer, rope rendering. Each clip stores the stance it was placed from.
 - `climber/body.ts`: limbs, `solveBody()` (where the pelvis can be given contacts; `ok=false` = out of reach), `contactPos()`, 2-bone IK, `pose` (joint positions).
 - `climber/model.ts`: the 3D character. `renderPose(pose, lookTarget, falling)` places all parts. Replace this file to swap in a rigged glTF character; keep the signature.
 - `game/state.ts`: `game` (mode, stats, selection) and `preview` (placement marker).
-- `game/rules.ts`: `evaluatePlacement()` (is the picked spot valid, and why not; hold categories via `useRule()`), `tryMove()`, `climbPhysics()` (weight distribution, balance, grip fatigue, slips, checkpoints), `clipBolt()`/`boltInReach()` (manual clipping with a rope-loading cooldown, `CLIP` in config), `updateClimb()`.
-- `game/fall.ts`: verlet ragdoll, rope catch at the highest clipped bolt, respawn.
+- `game/rules.ts`: `evaluatePlacement()` (is the picked spot valid, and why not; hold categories via `useRule()`), `tryMove()`, `climbPhysics()` (weight distribution, balance, grip fatigue, slips, checkpoints), `toggleClipMode()`/`evaluateClip()`/`placeClip()` (B: place a clip anywhere in reach, rope-loading cooldown, `CLIP` in config), `updateClimb()`.
+- `game/fall.ts`: verlet ragdoll, rope catch at the last clip, respawn in the stance that clip was placed from (else last ledge, else ground).
 - `game/mantle.ts`: automatic pull-up onto a ledge once both hands hold it (mode `'mantle'`), ends standing on the ledge (checkpoint).
 - `game/topout.ts`: summit mantle, then the celebration (congratulations card, confetti from `fx/confetti.ts`, camera orbit driven by `game.celebrateT`).
 - `input/pointer.ts`: picking (`rockHit` raycast), tap/drag/pinch/keyboard, live preview.
@@ -42,7 +42,7 @@ Game modes: `'title' | 'climb' | 'mantle' | 'falling' | 'topout'`. Standing on t
 7. It must work on touch phones: test with the dev server's Network URL. Hit targets ≥ 44 px.
 
 ## Testing
-`window.__game` exposes state and actions for automated play-tests (e.g. Playwright): `evaluatePlacement`, `tryMove`, `findStanceNear`, `startFall`, `holds`, `limbs`, `body`, `surf`, … A bot that plays `__game.botMove()` (and calls `clipBolt()` whenever `boltInReach()` and the cooldown allow) should still reach `game.state === 'topout'` with zero falls. Check that after changing holds, reach or physics, on several seeds and levels (`?seed=3`, `?level=hard&seed=5`, …). `__game.routeCheck` shows the validation result and how many helper holds it added.
+`window.__game` exposes state and actions for automated play-tests (e.g. Playwright): `evaluatePlacement`, `tryMove`, `findStanceNear`, `startFall`, `holds`, `limbs`, `body`, `surf`, … A bot that plays `__game.botMove()` once the body has settled (`body.P` within ~5 mm of `body.target`, no limb animating), placing clips with `placeClip()` as it goes, should still reach `game.state === 'topout'` with zero falls. Check that after changing holds, reach or physics, on several seeds and levels (`?seed=3`, `?level=hard&seed=5`, …). `__game.routeCheck` shows the validation result and how many helper holds it added.
 
 ## Likely next steps
 - Multiple routes/levels as data (seed + difficulty + features) and a level select

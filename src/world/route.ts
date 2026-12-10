@@ -2,22 +2,22 @@
  * Route generation (seeded: the same ROUTE settings always build the same wall).
  *
  *  A. Spine: a guaranteed sequence of hand holds walking up the wall (spineStep apart, alternating sides of a line
- *     that drifts with smooth noise and is pulled back towards the bolts), each with a foot hold 0.9–1.3 m below.
+ *     that drifts with smooth noise, is pulled back to the centre, and threads each ledge's gap), each with a foot
+ *     hold 0.9–1.3 m below.
  *  B. Categories along the spine by height: low = jugs/edges/bars and generous feet; mid = hand-only crimps and pockets,
  *     fewer feet; steep = match-hands bars (rests that still cost grip) over sparse feet; high = crimps, slopers,
- *     foot-only chips and rare shared "crux" horns. The ledges themselves are the two-hand slots for the mantle.
+ *     foot-only chips and rare shared "crux" horns. The ledge shelves are the two-hand slots for the mantle.
  *  C. Distractors: Poisson-disc fill (≥ 0.22 m apart), denser higher up, mixing in wrong categories and dead ends.
  *  D. Rhythm: every restSpacing metres a rest cluster (bar + rail); pump stretches in between.
  *  E. Validation (game/routecheck.ts) then plays the route with a greedy bot and adds helper holds where it gets stuck.
  */
 import * as THREE from 'three';
 import { mulberry32, hash3, clamp, lerp } from '../core/math';
-import { SUMMIT, LEDGES, ROUTE, type RouteConfig } from '../config';
+import { SUMMIT, LEDGES, LEDGE, ROUTE, onShelf, type RouteConfig } from '../config';
 import { scene } from '../render/stage';
 import { jitterGeo, faceColors, vcMat, faceRockColor, RC } from '../render/materials';
 import { CRACKS, crackX, surf, lipFrontZ } from './terrain';
 import { holds, addHold, ledgeMeshes } from './holds';
-import { bolts } from './bolts';
 import type { Hold, HoldType } from '../types';
 
 /** The spine holds (for debugging/tests: window.__game.spine). */
@@ -27,8 +27,9 @@ export const routeStart = { x: 0 };
 
 type Zone = 'low' | 'mid' | 'steep' | 'high';
 const zoneOf = (y: number): Zone => (y < 5 ? 'low' : y > 10.2 && y < 14.8 ? 'steep' : y > 17 ? 'high' : 'mid');
-/** Holds can't sit in the band around a ledge shelf. */
-const inLedgeBand = (y: number) => LEDGES.some(L => y > L - 0.28 && y < L + 0.34);
+/** Holds can't sit in the band around a ledge shelf (the gap in the middle is open rock). */
+const inLedgeBand = (x: number, y: number) =>
+  Math.abs(x) > LEDGE.gapHalf - 0.12 && Math.abs(x) < LEDGE.halfSpan + 0.25 && LEDGES.some(L => y > L - 0.28 && y < L + 0.34);
 
 function pick(r: () => number, table: [HoldType, number][]): HoldType {
   let sum = 0; for (const [, w] of table) sum += Math.max(0, w);
@@ -48,7 +49,7 @@ export function placeHold(x: number, y: number, type: HoldType, dmin = 0.22): Ho
   const long = type === 'bar' || type === 'rail' ? 0.22 : 0;
   for (const [dx, dy] of [[0, 0], [0.09, 0], [-0.09, 0], [0, 0.07], [0, -0.07], [0.18, 0], [-0.18, 0], [0.12, 0.08], [-0.12, -0.08]]) {
     const hx = x + dx, hy = y + dy;
-    if (Math.abs(hx) > 2.7 - long || hy < 0.3 || hy > SUMMIT - 0.3 || inLedgeBand(hy)) continue;
+    if (Math.abs(hx) > 2.7 - long || hy < 0.3 || hy > SUMMIT - 0.3 || inLedgeBand(hx + Math.sign(hx) * long, hy)) continue;
     if (crowded(hx, hy, dmin + long)) continue;
     return addHold(hx, hy, type);
   }
@@ -56,9 +57,13 @@ export function placeHold(x: number, y: number, type: HoldType, dmin = 0.22): Ho
 }
 
 function buildFlatHolds() {
-  // ledges (checkpoints): rough shelves of rock you can stand on, and grab from below to mantle onto
+  // ledges (checkpoints): two rough shelves each, with a gap in the middle you can climb through.
+  // Stand on them, or grab one from below to mantle onto it.
+  const shelf = LEDGE.halfSpan - LEDGE.gapHalf, nBlocks = Math.ceil((shelf - 0.78) / 0.62) + 1;
+  const blockXs: number[] = [];
+  for (let i = 0; i < nBlocks; i++) { const c = LEDGE.gapHalf + 0.39 + (nBlocks > 1 ? (i * (shelf - 0.78)) / (nBlocks - 1) : 0); blockXs.push(-c, c); }
   for (const L of LEDGES) {
-    for (let x = -2.8; x <= 2.81; x += 0.62) {
+    for (const x of blockXs) {
       let g: THREE.BufferGeometry = new THREE.BoxGeometry(0.78, 0.2, 0.5, 2, 1, 2);
       jitterGeo(g, 0.06, 90 + x * 10 + L);
       g = faceColors(g, (cen, c, _i, nn) => { faceRockColor(cen.x * 2 + x, cen.y + L, cen.z, nn.x, nn.y, nn.z, c, false); if (nn.y > 0.5) c.lerp(RC.dust, 0.3); });
@@ -71,7 +76,8 @@ function buildFlatHolds() {
       m.userData.ledgeY = L + 0.08;
       scene.add(m); ledgeMeshes.push(m);
     }
-    for (let x = -2.7; x <= 2.71; x += 0.25) {
+    for (let x = -LEDGE.halfSpan + 0.05; x <= LEDGE.halfSpan - 0.04; x += 0.25) {
+      if (!onShelf(x)) continue;
       let zb = -99;
       for (const dx of [-0.15, 0, 0.15]) for (const dy of [0, 0.15, 0.3]) zb = Math.max(zb, surf(x + dx, L + dy));
       addHold(x, L + 0.08, 'ledge', zb + 0.17);
@@ -102,12 +108,6 @@ function footSkip(y: number, c: RouteConfig) {
   return z === 'low' ? c.footSparsity * 0.3 : z === 'steep' ? Math.min(0.85, c.footSparsity + 0.2) : c.footSparsity;
 }
 
-/** The x of the next bolt above y (the line the spine is pulled back to, so bolts can be clipped). */
-function boltLineX(y: number) {
-  let best = 0, bd = 1e9;
-  for (const b of bolts) if (b.y > y - 0.5 && b.y - y < bd) { bd = b.y - y; best = b.x; }
-  return best;
-}
 
 export function generateRoute(c: RouteConfig = ROUTE) {
   const r = mulberry32(c.seed);
@@ -118,15 +118,15 @@ export function generateRoute(c: RouteConfig = ROUTE) {
   const ph1 = r() * 10, ph2 = r() * 10;
   let y = 1.55 + r() * 0.15, side = r() < 0.5 ? -1 : 1, nextRest = c.restSpacing, skipped = 0, step = 0;
   while (y < SUMMIT - 0.5) {
-    // the ledge is the hold here: next spine hold is reachable when standing on the ledge
-    const L = LEDGES.find(L => y > L - 0.32 && y < L + 0.95);
-    if (L != null) { y = L + 1.0 + r() * 0.25; nextRest = Math.max(nextRest, y + c.restSpacing * 0.6); continue; }
-    // the line drifts with smooth noise and is pulled back to the bolts every few moves
+    // the line drifts with smooth noise, is pulled back to the centre every few moves,
+    // and threads the gap in the middle of each ledge
     const drift = Math.sin(y * 0.55 + ph1) * 0.9 + Math.sin(y * 1.3 + ph2) * 0.35;
-    const lineX = step % 3 === 2 ? lerp(drift, boltLineX(y), 0.7) : lerp(drift, boltLineX(y), 0.35);
-    const x = clamp(lineX, -2.1, 2.1);
-    const rest = y >= nextRest;
-    const hand = placeHold(x + side * (0.12 + r() * 0.12), y, rest ? 'bar' : spineHandType(y, r, c), 0.2);
+    let x = clamp(step % 3 === 2 ? drift * 0.3 : drift * 0.65, -2.1, 2.1);
+    const nearL = LEDGES.find(L => Math.abs(y - L) < 1.3);
+    const inGap = nearL != null && Math.abs(y - nearL) < 0.7;
+    if (nearL != null) x = lerp(x, 0, inGap ? 1 : 0.6);
+    const rest = y >= nextRest && !inGap;
+    const hand = placeHold(x + side * (inGap ? 0.1 : 0.12 + r() * 0.12), y, rest ? 'bar' : spineHandType(y, r, c), 0.2);
     if (hand) { if (!spine.length) routeStart.x = clamp(x, -2.4, 2.4); spine.push(hand); }
     const fy = y - (0.9 + r() * 0.4);
     if (rest) {
@@ -135,7 +135,7 @@ export function generateRoute(c: RouteConfig = ROUTE) {
       if (rail) spine.push(rail);
       skipped = 0;
     } else if (fy > 0.35 && (skipped >= 1 || r() >= footSkip(y, c))) {
-      const f = placeHold(x + side * (0.08 + r() * 0.2), fy, spineFootType(fy, r, c), 0.2);
+      const f = placeHold(x + side * (inGap ? 0.08 : 0.08 + r() * 0.2), fy, spineFootType(fy, r, c), 0.2);
       if (f) spine.push(f);
       skipped = 0;
     } else skipped++;

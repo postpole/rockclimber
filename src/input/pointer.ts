@@ -14,11 +14,10 @@ import { limbs, LIMB_IDS } from '../climber/body';
 
 /** Keys that select a limb: Q left hand, E right hand, A left foot, D right foot. */
 const LIMB_KEYS: Record<string, LimbId> = { q: 'lh', e: 'rh', a: 'lf', d: 'rf' };
-import { game, preview, kbAim } from '../game/state';
-import { select, evaluatePlacement, tryMove, chalkUp, resetGame, letGo, clipBolt } from '../game/rules';
-import { bolts } from '../world/bolts';
+import { game, preview, kbAim, clipPreview } from '../game/state';
+import { select, evaluatePlacement, tryMove, chalkUp, resetGame, letGo, toggleClipMode, placeClip, evaluateClip } from '../game/rules';
+import { FLAT_TYPES } from '../world/holds';
 import { stopConfetti } from '../fx/confetti';
-import type { Bolt } from '../types';
 import { cam, recenterCamera } from './camera';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
@@ -46,17 +45,23 @@ export function pickLimb(x: number, y: number, maxD = isCoarse ? 46 : 32) {
   return best ? { id: best, d: bd } : null;
 }
 
-/** The unclipped bolt under the pointer (screen distance), or null. */
-export function pickBolt(x: number, y: number, maxD = isCoarse ? 34 : 22): Bolt | null {
-  let best: Bolt | null = null, bd = maxD;
-  for (const b of bolts) {
-    if (b.clipped) continue;
-    const s = toScreen(b.pos);
-    if (s.z > 1) continue;
-    const d = Math.hypot(s.x - x, s.y - y);
-    if (d < bd) { bd = d; best = b; }
-  }
-  return best;
+/** Clips go into the rock face, not the ground, a ledge or the summit lip. */
+const clipOnRock = (hit: RockHit) => !hit.ground && !(hit.hold && FLAT_TYPES.has(hit.hold.type)) && hit.point.y < SUMMIT;
+
+/** Show the clip marker at a rock hit. */
+function showClipPreview(hit: RockHit) {
+  const ev = evaluateClip(hit.point.x, hit.point.y, clipOnRock(hit));
+  clipPreview.x = hit.point.x; clipPreview.y = hit.point.y;
+  clipPreview.ok = ev.ok; clipPreview.why = ev.why; clipPreview.live = true;
+  clipPreview.point.copy(hit.point).addScaledVector(surfNormal(hit.point.x, hit.point.y, _n), 0.03);
+}
+
+/** Place a clip where the player clicked/tapped. */
+function clipAt(x: number, y: number) {
+  const hit = rockHit(x, y);
+  if (!hit) { toast('Point at the rock', 'bad'); return; }
+  showClipPreview(hit);
+  placeClip(hit.point.x, hit.point.y, clipOnRock(hit));
 }
 
 const raycaster = new THREE.Raycaster(), _ndc = new THREE.Vector2();
@@ -93,16 +98,19 @@ export function placeAt(id: LimbId, x: number, y: number) {
 
 function handleTap(x: number, y: number) {
   if (game.state !== 'climb') return;
+  if (game.clipMode) { clipAt(x, y); return; }
   const sel = game.selected, lh = pickLimb(x, y);
   if (lh && (!sel || (lh.id !== sel && lh.d < 28) || (lh.id === sel && lh.d < 22))) { select(lh.id === sel ? null : lh.id); return; }
-  const bolt = pickBolt(x, y);
-  if (bolt) { clipBolt(bolt); return; }
   if (sel) placeAt(sel, x, y);
 }
 
 /** Live preview under the mouse (or under your finger while dragging a limb). Call once per frame. */
 export function updatePreview() {
   preview.live = false;
+  if (game.clipMode) { // placing a clip: the cyan clip marker follows the mouse (unless the arrow keys are steering it)
+    if (hover && !clipPreview.kb) { const hit = rockHit(hover.x, hover.y); if (hit) showClipPreview(hit); else clipPreview.live = false; }
+    return;
+  }
   if (kbAim.active) return; // arrow-key aiming owns the marker (see keyboard.ts)
   if (hover && game.state === 'climb' && game.selected && !(down && !down.dragging)) {
     const hit = rockHit(hover.x, hover.y);
@@ -120,12 +128,12 @@ export function setupInput() {
       const [a, b] = [...pointers.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom }; down = null; return;
     }
-    const lh = game.state === 'climb' ? pickLimb(e.clientX, e.clientY) : null;
+    const lh = game.state === 'climb' && !game.clipMode ? pickLimb(e.clientX, e.clientY) : null;
     down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), limb: lh ? lh.id : null, moved: false, dragging: false };
   });
   canvas.addEventListener('pointerleave', () => { if (!pointers.size) hover = null; });
   canvas.addEventListener('pointermove', e => {
-    if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') { hover = { x: e.clientX, y: e.clientY }; kbAim.active = false; } return; }
+    if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') { hover = { x: e.clientX, y: e.clientY }; kbAim.active = false; clipPreview.kb = false; } return; }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -165,7 +173,7 @@ export function setupInput() {
   });
   $('btnChalk').addEventListener('click', chalkUp);
   $('btnLetGo').addEventListener('click', () => { if (game.selected) letGo(game.selected); });
-  $('btnClip').addEventListener('click', () => clipBolt());
+  $('btnClip').addEventListener('click', () => toggleClipMode());
   $('btnCam').addEventListener('click', recenterCamera);
   $('btnHelp').addEventListener('click', () => { $('title').classList.remove('hidden'); $('btnStart').textContent = game.state === 'title' ? 'Start climbing' : 'Resume'; });
   $('btnRestart').addEventListener('click', () => { if (game.state === 'title') return; startClimb(); toast('New attempt', 'good'); });
@@ -178,11 +186,11 @@ export function setupInput() {
   // keyboard
   addEventListener('keydown', e => {
     const limbKey = LIMB_KEYS[e.key.toLowerCase()];
-    if (limbKey) { const id = limbKey; if (game.state === 'climb' && !limbs[id].anim) select(game.selected === id ? null : id); }
-    else if (e.key === 'Escape') select(null);
+    if (limbKey) { const id = limbKey; if (game.state === 'climb' && !limbs[id].anim) { if (game.clipMode) toggleClipMode(false); select(game.selected === id ? null : id); } }
+    else if (e.key === 'Escape') { if (game.clipMode) toggleClipMode(false); else select(null); }
     else if (e.key === 'c' || e.key === 'C') chalkUp();
     else if ((e.key === 'x' || e.key === 'X') && game.selected) letGo(game.selected);
-    else if ((e.key === 'b' || e.key === 'B') && !e.repeat) clipBolt();
+    else if ((e.key === 'b' || e.key === 'B') && !e.repeat) toggleClipMode();
     else if (e.key === 'r' || e.key === 'R') recenterCamera();
     else if (e.key === 'h' || e.key === 'H') $('btnHelp').click();
   });

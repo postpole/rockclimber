@@ -1,36 +1,47 @@
-/** Bolts with quickdraws, the belayer, and the rope from the belayer through clipped bolts to the harness. */
+/** Player-placed clips (bolt + quickdraw), the belayer, and the rope from the belayer through the clips to the harness. */
 import * as THREE from 'three';
-import { V, mulberry32, placeSeg } from '../core/math';
-import { SUMMIT, LEDGES } from '../config';
+import { V, placeSeg } from '../core/math';
 import { scene } from '../render/stage';
 import { flat } from '../render/materials';
 import { surf } from './terrain';
 import type { Bolt } from '../types';
 
+/** Clips the player has placed, in the order they placed them (the rope runs through them in that order). */
 export const bolts: Bolt[] = [];
 
-export function buildBolts() {
-  const r = mulberry32(99);
-  const metal = flat('#b9bcc2', { metalness: 0.6, roughness: 0.35 });
-  const sling = flat('#2a2d33');
-  const biner = flat('#d9a520', { metalness: 0.5, roughness: 0.4 });
-  for (let y = 2.3; y < SUMMIT - 0.5; y += 2.35) {
-    if (LEDGES.some(L => Math.abs(y - L) < 0.4)) y += 0.5;
-    const x = (r() - 0.5) * 0.6, z = surf(x, y);
-    const g = new THREE.Group();
-    const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.025), metal); hanger.position.z = 0.02;
-    g.add(hanger);
-    const draw = new THREE.Group();
-    const s = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.12, 0.012), sling); s.position.set(0, -0.08, 0.035);
-    const b = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.007, 4, 8), biner); b.position.set(0, -0.16, 0.04);
-    draw.add(s, b); draw.visible = false; g.add(draw);
-    g.position.set(x, y, z); scene.add(g);
-    bolts.push({ x, y, pos: V(x, y, z), ropePt: V(x, y - 0.17, z + 0.05), draw, clipped: false });
-  }
+const metal = flat('#b9bcc2', { metalness: 0.6, roughness: 0.35 });
+const sling = flat('#2a2d33');
+const biner = flat('#d9a520', { metalness: 0.5, roughness: 0.4 });
+const hangerGeo = new THREE.BoxGeometry(0.05, 0.07, 0.025);
+const slingGeo = new THREE.BoxGeometry(0.025, 0.12, 0.012);
+const binerGeo = new THREE.TorusGeometry(0.03, 0.007, 4, 8);
+
+/** Nothing pre-placed: climbers place their own clips. Kept so start-up order stays the same. */
+export function buildBolts() {}
+
+/** Put a clip (bolt + quickdraw, rope clipped) into the rock at wall coords x/y. */
+export function addClip(x: number, y: number, stance: Bolt['stance']): Bolt {
+  const z = surf(x, y);
+  const g = new THREE.Group();
+  const hanger = new THREE.Mesh(hangerGeo, metal); hanger.position.z = 0.02;
+  const draw = new THREE.Group();
+  const s = new THREE.Mesh(slingGeo, sling); s.position.set(0, -0.08, 0.035);
+  const b = new THREE.Mesh(binerGeo, biner); b.position.set(0, -0.16, 0.04);
+  draw.add(s, b); g.add(hanger, draw);
+  g.position.set(x, y, z); scene.add(g);
+  const bolt: Bolt = { x, y, pos: V(x, y, z), ropePt: V(x, y - 0.17, z + 0.05), draw: g, clipped: true, stance };
+  bolts.push(bolt);
+  return bolt;
 }
 
-export function setClipped(b: Bolt, on: boolean) { b.clipped = on; b.draw.visible = on; }
-export function highestClippedBolt() { return bolts.filter(b => b.clipped).sort((a, b) => b.y - a.y)[0] || null; }
+/** Remove every clip (new attempt). */
+export function clearClips() {
+  for (const b of bolts) scene.remove(b.draw);
+  bolts.length = 0;
+}
+
+/** The clip placed most recently: the rope catches you there. */
+export function lastClip() { return bolts.length ? bolts[bolts.length - 1] : null; }
 
 /* ---- belayer ---- */
 export const BELAY = V(3.4, 0, surf(3.4, 0) + 3.2);
@@ -55,7 +66,7 @@ const ropeStart = BELAY.clone().add(V(-0.1, 1.0, -0.35));
 
 export function updateRope(harness: THREE.Vector3) {
   const pts = [ropeStart];
-  for (const b of bolts.filter(b => b.clipped).sort((a, b) => a.y - b.y)) pts.push(b.ropePt);
+  for (const b of bolts) pts.push(b.ropePt);
   const last = pts[pts.length - 1];
   // a little slack sag in the last span
   const mid = V().addVectors(last, harness).multiplyScalar(0.5);

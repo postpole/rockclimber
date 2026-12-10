@@ -36,6 +36,10 @@ export const ROUTE: RouteConfig = routeFromUrl();
 
 /** Rest ledges (also checkpoints). */
 export const LEDGES = [8, 16];
+/** Each ledge is two shelves with an open gap in the middle you can climb through. */
+export const LEDGE = { halfSpan: 2.4, gapHalf: 0.7 };
+/** Is there ledge shelf at x? */
+export const onShelf = (x: number) => Math.abs(x) <= LEDGE.halfSpan && Math.abs(x) >= LEDGE.gapHalf;
 
 /** Climber proportions: upper arm, forearm, thigh, shin, half shoulder width, half hip width, spine. */
 export const CL = { UA: 0.3, FA: 0.3, TH: 0.45, SH: 0.44, SHW: 0.19, HIPW: 0.1, SPINE: 0.47 };
@@ -52,9 +56,11 @@ export const GRIP = {
   chalkUses: 3,      // chalk uses per checkpoint
 };
 
-/** Manual bolt clipping. */
+/** Placing your own clips (B): where they can go, and the rope-loading time between clips. */
 export const CLIP = {
-  reach: 0.95,     // a bolt can be clipped when it is within this distance (m) of a shoulder (arm + quickdraw)
+  reach: 0.95,     // a clip can go within this distance (m) of a shoulder (arm + quickdraw)
+  minGap: 0.6,     // ... and at least this far from your other clips (m)
+  minY: 1.2,       // no clips lower than this (m)
   cooldown: 5,     // seconds the rope needs after a clip before you can clip again
 };
 

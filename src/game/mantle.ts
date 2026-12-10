@@ -91,7 +91,7 @@ function finish(_t: number) {
   limbs.lh.grip = grips[0]; limbs.rh.grip = grips[1]; // a mantle isn't a free rest
   game.state = 'climb';
   if (game.checkpoint !== M.y) {
-    game.checkpoint = M.y; game.chalk = GRIP.chalkUses;
+    game.checkpoint = M.y; game.checkpointX = (M.lf!.x + M.rf!.x) / 2; game.chalk = GRIP.chalkUses;
     toast('Checkpoint! Rest on the ledge', 'good');
   }
 }

@@ -4,13 +4,13 @@
  */
 import * as THREE from 'three';
 import { V, clamp, lerp, ease } from '../core/math';
-import { GRIP, KEYAIM, CLIP, WALK } from '../config';
-import { overhang, bodyZ, clearOfRock } from '../world/terrain';
+import { GRIP, KEYAIM, CLIP, WALK, SUMMIT, LEDGES, onShelf } from '../config';
+import { overhang, bodyZ, clearOfRock, surf } from '../world/terrain';
 import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMarks, handsCan, feetCan, holdDist } from '../world/holds';
-import { bolts, setClipped } from '../world/bolts';
+import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim } from './state';
+import { game, preview, resetStats, kbAim, clipPreview } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
@@ -18,7 +18,7 @@ import { routeStart } from '../world/route';
 import { chalkPuff } from '../fx/chalk';
 import { toast, syncLimbButtons } from '../ui/hud';
 import { cam } from '../input/camera';
-import type { Bolt, Hold, LimbId, Placement, RockHit } from '../types';
+import type { Hold, LimbId, Placement, RockHit } from '../types';
 
 /* ---- stances (start, checkpoint, respawn) ---- */
 export function setStance(map: Partial<Record<LimbId, Hold>>, P: THREE.Vector3) {
@@ -66,10 +66,15 @@ export function walk(dir: number, dt: number) {
     for (const id of ['lh', 'rh'] as LimbId[]) if (limbs[id].hold && !limbs[id].anim) release(id);
     select(null);
   }
-  let minX = 1e9, maxX = -1e9;
-  for (const h of holds) if (h.type === s.type && Math.abs(h.y - s.y) < 0.01) { if (h.x < minX) minX = h.x; if (h.x > maxX) maxX = h.x; }
   const fl = (limbs.lf.anim ? limbs.lf.anim.hold : limbs.lf.hold)!, fr = (limbs.rf.anim ? limbs.rf.anim.hold : limbs.rf.hold)!;
   const mid = (fl.x + fr.x) / 2;
+  // walk only along the stretch you're on: a ledge is two shelves with a gap between them
+  const row = holds.filter(h => h.type === s.type && Math.abs(h.y - s.y) < 0.01).map(h => h.x).sort((a, b) => a - b);
+  let i0 = 0; for (let i = 1; i < row.length; i++) if (Math.abs(row[i] - mid) < Math.abs(row[i0] - mid)) i0 = i;
+  let a = i0, b = i0;
+  while (a > 0 && row[a] - row[a - 1] <= 0.35) a--;
+  while (b < row.length - 1 && row[b + 1] - row[b] <= 0.35) b++;
+  const minX = row[a], maxX = row[b];
   // the walk target leads the feet by at most a step, so they keep up and never cross
   walkSt.x = clamp(walkSt.x + dir * WALK.speed * dt, Math.max(minX + WALK.stance, mid - 0.25), Math.min(maxX - WALK.stance, mid + 0.25));
   game.started = true;
@@ -112,7 +117,7 @@ export function findStanceNear(ty: number, cx: number) {
 
 /** Fresh attempt from the ground. */
 export function resetGame() {
-  for (const b of bolts) setClipped(b, false);
+  clearClips();
   clearChalkMarks();
   resetStats();
   fall.rag = null;
@@ -209,7 +214,7 @@ function attach(id: LimbId, h: Hold) {
   if (!l.hand && h.type === 'ledge') {
     const other = limbs[id === 'lf' ? 'rf' : 'lf'];
     if (other.hold && other.hold.type === 'ledge' && game.checkpoint !== h.y) {
-      game.checkpoint = h.y; game.chalk = GRIP.chalkUses;
+      game.checkpoint = h.y; game.checkpointX = (h.x + other.hold.x) / 2; game.chalk = GRIP.chalkUses;
       toast('Checkpoint! Rest on the ledge', 'good');
     }
   }
@@ -231,27 +236,44 @@ export function letGo(id: LimbId) {
   toast(`Shaking out the ${l.name.toLowerCase()}`, 'good');
 }
 
-/* ---- bolts: clipped by the player, with a rope-loading cooldown between clips ---- */
-/** How far the bolt is from the nearer shoulder (m). */
-function boltDist(b: Bolt) { return Math.min(b.pos.distanceTo(BF.lSh), b.pos.distanceTo(BF.rSh)); }
-
-/** The unclipped bolt within reach (the nearest one), or null. */
-export function boltInReach(): Bolt | null {
-  if (game.state !== 'climb') return null;
-  let best: Bolt | null = null, bd = CLIP.reach;
-  for (const b of bolts) { if (b.clipped) continue; const d = boltDist(b); if (d < bd) { bd = d; best = b; } }
-  return best;
+/* ---- clips: placed by the player wherever they choose, with a rope-loading cooldown between clips ---- */
+/** Start or stop placing a clip (B / the Clip button). */
+export function toggleClipMode(on = !game.clipMode) {
+  if (game.state !== 'climb') { game.clipMode = false; return; }
+  if (on && game.clipCooldown > 0) { toast(`Rope not ready: ${game.clipCooldown.toFixed(1)} s`, 'bad'); return; }
+  game.clipMode = on;
+  clipPreview.live = false;
+  if (on) {
+    select(null);
+    // the clip marker starts just above the chest (keyboard users steer it from there)
+    clipPreview.x = BF.chest.x; clipPreview.y = BF.chest.y + 0.3; clipPreview.kb = true;
+  }
 }
 
-/** Clip a bolt (the one in reach if none given). Fails if it's out of reach or the rope is still loading. */
-export function clipBolt(b: Bolt | null = boltInReach()) {
+const _cp = V();
+/** Can a clip go into the rock at wall coords x/y? onRock = false when the pointer is on the ground, a ledge or the lip. */
+export function evaluateClip(x: number, y: number, onRock = true): { ok: boolean; why: string } {
+  if (!onRock) return { ok: false, why: 'Clip into the rock face' };
+  if (y < CLIP.minY) return { ok: false, why: 'Too low: clip higher up' };
+  if (y > SUMMIT - 0.2) return { ok: false, why: 'Clip into the face below the lip' };
+  if (LEDGES.some(L => onShelf(x) && Math.abs(y - L) < 0.3)) return { ok: false, why: 'Clip into the wall, not the ledge' };
+  _cp.set(x, y, surf(x, y));
+  if (Math.min(_cp.distanceTo(BF.lSh), _cp.distanceTo(BF.rSh)) > CLIP.reach) return { ok: false, why: 'Out of reach' };
+  if (bolts.some(b => Math.hypot(b.x - x, b.y - y) < CLIP.minGap)) return { ok: false, why: 'Too close to another clip' };
+  return { ok: true, why: '' };
+}
+
+/** Place a clip at wall coords x/y. Remembers your stance there: a fall caught by this clip puts you back in it. */
+export function placeClip(x: number, y: number, onRock = true) {
   if (game.state !== 'climb') return false;
-  if (!b) { toast('No bolt in reach', 'bad'); return false; }
-  if (b.clipped) return false;
-  if (boltDist(b) > CLIP.reach) { toast('That bolt is out of reach', 'bad'); return false; }
   if (game.clipCooldown > 0) { toast(`Rope not ready: ${game.clipCooldown.toFixed(1)} s`, 'bad'); return false; }
-  setClipped(b, true);
+  const ev = evaluateClip(x, y, onRock);
+  if (!ev.ok) { toast(ev.why, 'bad'); return false; }
+  const held: Partial<Record<LimbId, Hold>> = {};
+  for (const id of LIMB_IDS) { const l = limbs[id], h = l.anim ? l.anim.hold : l.hold; if (h) held[id] = h; }
+  addClip(x, y, { holds: held, P: body.P.clone() });
   game.clipCooldown = CLIP.cooldown;
+  game.clipMode = false; clipPreview.live = false;
   game.started = true;
   toast('Clipped ✓', 'good');
   return true;

@@ -2,9 +2,9 @@
 import { clamp, isCoarse } from '../core/math';
 import { SUMMIT, LEDGES } from '../config';
 import { limbs, body } from '../climber/body';
-import { game, preview } from '../game/state';
+import { game, preview, clipPreview } from '../game/state';
 import { fall } from '../game/fall';
-import { attached, stableWith, boltInReach, standingOn } from '../game/rules';
+import { attached, stableWith, standingOn } from '../game/rules';
 import { CLIP } from '../config';
 import { isDragging } from '../input/pointer';
 import type { LimbId } from '../types';
@@ -65,25 +65,28 @@ export function updateHUD(dt: number) {
   const sl = game.selected ? limbs[game.selected] : null;
   ($('btnLetGo') as HTMLButtonElement).disabled = game.state !== 'climb' || !sl || !sl.hand || !sl.hold || !!sl.anim;
   // Clip button doubles as the rope-loading bar.
-  const bolt = boltInReach(), clip = $('btnClip') as HTMLButtonElement, loading = game.clipCooldown > 0;
-  clip.disabled = !bolt || loading;
+  const clip = $('btnClip') as HTMLButtonElement, loading = game.clipCooldown > 0;
+  clip.disabled = game.state !== 'climb' || loading;
   clip.classList.toggle('loading', loading);
+  clip.classList.toggle('active', game.clipMode);
   clip.style.setProperty('--fill', (loading ? (1 - game.clipCooldown / CLIP.cooldown) * 100 : 100) + '%');
-  $('clipTxt').textContent = loading ? `Rope ${Math.ceil(game.clipCooldown)}s` : 'Clip bolt';
+  $('clipTxt').textContent = loading ? `Rope ${Math.ceil(game.clipCooldown)}s` : game.clipMode ? 'Cancel' : 'Clip';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#limbPad button')) b.classList.toggle('busy', !!limbs[b.dataset.l as LimbId].anim);
   $('vignette').style.opacity = String(game.state === 'climb' ? clamp((30 - Math.min(limbs.lh.grip, limbs.rh.grip)) / 30, 0, 1) : 0);
 
   let txt = '', warn = false;
   if (game.state === 'climb') {
     const sel = game.selected;
-    if (sel) {
+    if (game.clipMode) {
+      if (clipPreview.live && !clipPreview.ok) { warn = true; txt = '✕ ' + clipPreview.why; }
+      else txt = clipPreview.live ? `${isCoarse ? 'Tap' : 'Click'} to clip here${isCoarse ? '' : ' (or Enter)'} · Esc to cancel` : `${isCoarse ? 'Tap' : 'Click'} the rock to place your clip · Esc to cancel`;
+    } else if (sel) {
       txt = `${limbs[sel].name}: ${isCoarse ? 'tap' : 'click'} the rock where you want to place it`;
       if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : 'Click to place') : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
-    } else if (bolt && !loading) txt = `Bolt in reach: ${isCoarse ? 'tap' : 'click'} it or press B to clip`;
-    else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
+    } else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
     else txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';
-  } else if (game.state === 'falling') txt = fall.rag && fall.rag.bolt ? 'The rope caught you at the last bolt…' : 'Falling…';
+  } else if (game.state === 'falling') txt = fall.rag && fall.rag.bolt ? 'The rope caught you at your last clip…' : 'Falling…';
   else if (game.state === 'mantle') txt = 'Pulling up onto the ledge…';
   else if (game.state === 'topout') txt = game.celebrateT >= 0 ? '' : 'Mantling onto the summit!';
   const hint = $('hint');
