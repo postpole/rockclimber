@@ -119,7 +119,7 @@ for (const k of POSE_KEYS) pose[k] = V();
 
 const _d = V(), _pp = V(), _pole = V(), _o = V();
 /** Analytic 2-bone IK: joint (elbow/knee) bends towards `pole`. */
-function ik(root: THREE.Vector3, target: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, outJoint: THREE.Vector3, outEnd: THREE.Vector3) {
+export function ik(root: THREE.Vector3, target: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, outJoint: THREE.Vector3, outEnd: THREE.Vector3) {
   const d = _d.subVectors(target, root);
   let len = d.length();
   if (len < 1e-5) { d.set(0, -1, 0); len = 1e-5; }

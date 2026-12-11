@@ -20,8 +20,9 @@
  * (their colour on helmet and shirt) and a name tag.
  */
 import * as THREE from 'three';
-import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT } from '../config';
-import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, type Pose } from '../climber/body';
+import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT, CL } from '../config';
+import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, ik, type Pose } from '../climber/body';
+import { clearOfRock } from '../world/terrain';
 import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
 import { game, team, view, ctrl, moveListeners, kbAim, remoteAim } from '../game/state';
 import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove } from '../game/rules';
@@ -602,13 +603,19 @@ export function updateRoom(dt: number) {
     }
   }
   lastState = game.state;
+  // the Feet person sees the climber their partner runs; until there is one (no Hands person yet), their own
+  // climber stands in their lane so there's always someone on screen
+  if (room.status === 'in' && room.mode === 'collab') {
+    const p = ctrl.mirror ? partnerId() : null, r = p ? room.remotes.get(p) : null;
+    climber.visible = !ctrl.mirror || !(r && r.target);
+  }
   // other climbers glide towards their latest pose
   const k = 1 - Math.exp(-dt * ROOM.smooth);
   for (const r of room.remotes.values()) {
     if (!r.target) continue;
     const p = r.target;
     for (let i = 0; i < POSE_KEYS.length; i++) r.cur[POSE_KEYS[i]].lerp(_v.set(p[i * 3] / 1000, p[i * 3 + 1] / 1000, p[i * 3 + 2] / 1000), k);
-    r.model.render(r.cur, null, r.info.mode === 'falling', (r.grip & 1) > 0, (r.grip & 2) > 0);
+    r.model.render(ownFootOn(r), null, r.info.mode === 'falling', (r.grip & 1) > 0, (r.grip & 2) > 0);
     r.label.position.copy(r.cur.head).y += 0.36;
     // your own climber (you're its Feet) doesn't need a name tag
     r.label.visible = !(ctrl.mirror && r.info.id === partnerId());
@@ -617,6 +624,25 @@ export function updateRoom(dt: number) {
   if (listDirty && listT > 0.5) { listT = 0; listDirty = false; changed(); } // refresh the player list (heights) twice a second
 }
 const _v = new THREE.Vector3();
+/**
+ * Feet person: draw the foot you're steering right at your own marker on your screen, straight away (the climber
+ * itself is your partner's, so otherwise your foot would trail your pointer by the round trip). Everyone else sees
+ * it through the shared climber as usual.
+ */
+const _disp = {} as Pose;
+for (const k of POSE_KEYS) _disp[k] = new THREE.Vector3();
+const _side = new THREE.Vector3(), _pole = new THREE.Vector3();
+function ownFootOn(r: Remote): Pose {
+  const id = kbAim.active && ctrl.mirror && (kbAim.limb === 'lf' || kbAim.limb === 'rf') && !limbs[kbAim.limb].anim ? kbAim.limb : null;
+  if (!id || r.info.id !== partnerId()) return r.cur;
+  for (const k of POSE_KEYS) _disp[k].copy(r.cur[k]);
+  const left = id === 'lf', hip = left ? _disp.lHip : _disp.rHip;
+  _side.subVectors(_disp.rHip, _disp.lHip).normalize();
+  _pole.copy(_side).multiplyScalar(left ? -0.9 : 0.9).add(_v.set(0, 0.1, 0.8)); // the knee bends like your own climber's
+  ik(hip, limbs[id].eff, CL.TH, CL.SH, _pole, left ? _disp.lKn : _disp.rKn, left ? _disp.lFt : _disp.rFt);
+  clearOfRock(left ? _disp.lKn : _disp.rKn, 0.07);
+  return _disp;
+}
 
 /** Opened with ?room=CODE: join it. Opened with ?create=1 (just created from the solo wall): create it. */
 export function initRoom() {

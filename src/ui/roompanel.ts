@@ -70,6 +70,12 @@ function renderRoomWin() {
 let shownWatch: string | null = null, shownList = '';
 /** Call every frame: keeps the list highlight and the "Watching …" banner in step with the camera. */
 export function updateRoomUI() {
+  // the banner sits just above the hint (whose height changes with its text and the screen), never over it
+  const banner = $('watchBanner');
+  if (banner.style.display !== 'none') {
+    const hint = $('hint'), top = hint.style.visibility === 'hidden' ? null : hint.getBoundingClientRect().top;
+    banner.style.bottom = top == null || !hint.textContent ? '' : `${Math.round(innerHeight - top + 10)}px`;
+  }
   // the summit card is open: keep the room standings on it fresh (4 times a second)
   const winOpen = !$('win').classList.contains('hidden');
   if (winOpen && (!winWasOpen || (winT = (winT + 1) % 15) === 0)) renderRoomWin(); // straight away when it opens
@@ -83,7 +89,7 @@ export function updateRoomUI() {
   const b = $('watchBanner'), r = shownWatch ? room.remotes.get(shownWatch) : null;
   const waiting = room.status === 'in' && !ctrl.ready;
   b.style.display = r || waiting ? '' : 'none';
-  $('hint').style.visibility = r || waiting ? 'hidden' : '';
+  $('hint').style.visibility = r ? 'hidden' : ''; // watching someone: the hint is about your own climb; waiting: keep it
   if (r) b.innerHTML = `👁 Watching <b style="color:${charColor(charOf(r.info.id))}">${esc(climberName(charOf(r.info.id)))}</b><button id="btnBackToMe">Back to me${isCoarse ? '' : ` (${charOf('') + 1})`}</button>`;
   else if (waiting) b.innerHTML = `⏳ ${esc(ctrl.waitMsg)}<button id="btnOpenSpots">Selections</button>`;
 }

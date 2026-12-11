@@ -2,7 +2,7 @@
 import { clamp, isCoarse } from '../core/math';
 import { SUMMIT, LEDGES } from '../config';
 import { limbs, body } from '../climber/body';
-import { game, preview, clipPreview } from '../game/state';
+import { game, preview, clipPreview, ctrl } from '../game/state';
 import { fall } from '../game/fall';
 import { attached, stableWith, standingOn } from '../game/rules';
 import { CLIP } from '../config';
@@ -91,6 +91,9 @@ export function updateHUD(dt: number) {
       if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : 'Enter to grab here · Esc to put it back') : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
     } else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
+    // collaborative: only the limbs you control
+    else if (ctrl.limbs === 'feet') txt = isCoarse ? 'Tap a foot on your climber, then tap the rock where it should go' : 'Press A or D to pick a foot, then the arrows to move it · Enter places it';
+    else if (ctrl.limbs === 'hands') txt = isCoarse ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Press Q or E to pick a hand, then the arrows to move it · Enter grabs';
     else if (isCoarse) txt = game.moves === 0 ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Select a hand or foot to move it';
     else txt = game.moves === 0 ? 'Press Q or E to pick a hand, then the arrows to move it' : 'Q / E hands · A / D feet · arrows move · Enter grabs';
   } else if (game.state === 'falling') txt = fall.rag && fall.rag.bolt ? 'The rope caught you at your last clip…' : 'Falling…';

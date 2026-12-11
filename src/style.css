@@ -180,7 +180,7 @@
   #roomList button .h{opacity:.8;font-variant-numeric:tabular-nums;white-space:nowrap}
   #roomList button kbd{font-size:10px;min-width:16px;padding:1px 4px;opacity:.7}
   #roomList button.on{border-color:#ffe066;background:rgba(255,190,60,.22)}
-  #watchBanner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 176px);white-space:nowrap;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:10px;font-size:14px;pointer-events:auto;z-index:2}
+  #watchBanner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 176px);width:max-content;max-width:min(92vw,620px);line-height:1.35;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:10px;font-size:14px;pointer-events:auto;z-index:2}
   #watchBanner button{min-height:36px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);font-weight:700}
   @media (hover: none) and (pointer: coarse){ #roomList button kbd{display:none} }
 
@@ -267,3 +267,5 @@
   .spots .switchbtn{display:block;width:100%;min-height:52px;margin-top:12px;padding:8px 12px;border-radius:12px;border:1px solid rgba(255,214,90,.45);background:rgba(255,190,60,.14);font-weight:700;font-size:14px;line-height:1.25}
   .spots .switchbtn small{display:block;font-weight:400;font-size:11.5px;opacity:.8}
   .spots .switchbtn:hover{background:rgba(255,190,60,.24)}
+  #watchBanner button{flex:none}
+  #mySpotBadge span{white-space:nowrap}
