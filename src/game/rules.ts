@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { V, clamp, lerp, ease, isCoarse } from '../core/math';
-import { GRIP, KEYAIM, CLIP, WALK, SUMMIT, LEDGES, onShelf } from '../config';
+import { GRIP, KEYAIM, CLIP, WALK, SUMMIT, LEDGES, ARM, onShelf } from '../config';
 import { overhang, bodyZ, clearOfRock, surf } from '../world/terrain';
 import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMarks, handsCan, feetCan, holdDist } from '../world/holds';
 import { bolts, addClip, clearClips } from '../world/bolts';
@@ -326,6 +326,24 @@ export function chalkUp() {
 }
 
 /* ---- climbing physics ---- */
+/** How long each hand has been on its current hold (the comfort/numbness timer), and which hold that is. */
+const onHold = { lh: { hold: null as Hold | null, t: 0 }, rh: { hold: null as Hold | null, t: 0 } };
+const _sh = V();
+/**
+ * Is this hand resting the way a person naturally would? A big hold, the elbow naturally bent (not stretched, not
+ * cramped), around shoulder height and not far out to the side, the feet carrying the weight on two holds below the
+ * hips, balanced, and the other three limbs on. (GRIP.comfort)
+ */
+function comfortable(id: 'lh' | 'rh', d: number, balanced: boolean) {
+  const C = GRIP.comfort, l = limbs[id], h = l.hold!;
+  if (!C.holds.includes(h.type) || d > C.maxDrain || !balanced) return false;
+  if (LIMB_IDS.some(o => !limbs[o].hold || limbs[o].anim)) return false; // three other limbs on, nothing moving
+  if (!['lf', 'rf'].every(f => limbs[f as LimbId].hold!.y < body.P.y - 0.3)) return false; // both feet below the hips
+  const sh = _sh.copy(rootOf(id, BF)), hp = l.holdPos!;
+  const dist = hp.distanceTo(sh) / ARM, up = hp.y - sh.y, out = (hp.x - sh.x) * l.side;
+  return dist >= C.reach[0] && dist <= C.reach[1] && up >= C.up[0] && up <= C.up[1] && out <= C.side;
+}
+
 function climbPhysics(dt: number) {
   const att = attached();
   if (!stableWith(att)) { startFall(att.length ? 'No hands on the rock!' : 'Lost all contact!'); return; }
@@ -364,12 +382,26 @@ function climbPhysics(dt: number) {
       const share = load * w[id]! / wsum;
       let q = HOLD_TYPES[h.type].hand;
       if (h.type === 'sloper' && h.y < P.y + 0.75) q *= 1.6; // slopers only work with your weight hanging below them
-      // Holding on always costs grip: hard positions fast, the most comfortable ones slowly (at least GRIP.holdMin).
-      // A hand only recovers off the rock (shaking out, or standing with hands free).
-      const d = Math.max(GRIP.holdMin, GRIP.drain * share * q);
-      l.grip -= d * dt;
+      // Holding on costs grip: hard positions fast, easy ones slowly (at least GRIP.holdMin). A hand recovers off the
+      // rock (shaking out, or standing with hands free); in a truly comfortable position it regenerates slightly for a
+      // few seconds, then held there longer it goes numb and drains, slowly more (GRIP.comfort).
+      const timer = onHold[id as 'lh' | 'rh'];
+      if (timer.hold !== h) { timer.hold = h; timer.t = 0; }
+      timer.t += dt;
+      const raw = GRIP.drain * share * q, C = GRIP.comfort;
+      let rate = -Math.max(GRIP.holdMin, raw);
+      if (comfortable(id as 'lh' | 'rh', raw, imb <= 1.0001)) {
+        const t = timer.t;
+        if (t < C.fresh) rate = C.regen;
+        else if (t < C.fade) rate = C.regen * (1 - (t - C.fresh) / (C.fade - C.fresh));
+        else {
+          rate = -lerp(GRIP.holdMin, C.numbMax, clamp((t - C.fade) / (C.numbFull - C.fade), 0, 1));
+          if (!game.numbWarned) { game.numbWarned = true; toast(isCoarse ? 'Your hand is going numb: move it, or tap Let go to shake out' : 'Your hand is going numb: move it, or shake out (X)', 'bad'); }
+        }
+      }
+      l.grip += rate * dt;
       if (l.grip <= 0) { l.grip = 0; release(id, (id === 'lh' ? 'Left' : 'Right') + ' hand pumped out!'); return; }
-    } else l.grip += GRIP.freeRegen * dt;
+    } else { l.grip += GRIP.freeRegen * dt; onHold[id as 'lh' | 'rh'].hold = null; } // off the rock: the timer starts again next hold
     l.grip = Math.min(100, l.grip);
   }
   const minGrip = Math.min(limbs.lh.grip, limbs.rh.grip);

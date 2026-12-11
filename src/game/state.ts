@@ -16,6 +16,8 @@ export const game = {
   checkpoint: null as number | null,
   selected: null as LimbId | null,
   pumpWarned: false,
+  /** Told the player once this climb that a hand held too long goes numb. */
+  numbWarned: false,
   balanceT: 0,
   /** Seconds until the next bolt can be clipped (rope loading after a clip). */
   clipCooldown: 0,
@@ -49,7 +51,7 @@ export const clipPreview = { live: false, ok: false, point: V(), why: '', x: 0, 
 export const preview = { live: false, ok: false, point: V(), flash: 0, why: '' };
 
 export function resetStats() {
-  Object.assign(game, { moves: 0, falls: 0, time: 0, started: false, best: 0, chalk: GRIP.chalkUses, checkpoint: null, pumpWarned: false, balanceT: 0, clipCooldown: 0, clipMode: false, checkpointX: 0, celebrateT: -1 });
+  Object.assign(game, { moves: 0, falls: 0, time: 0, started: false, best: 0, chalk: GRIP.chalkUses, checkpoint: null, pumpWarned: false, numbWarned: false, balanceT: 0, clipCooldown: 0, clipMode: false, checkpointX: 0, celebrateT: -1 });
 }
 
 /**

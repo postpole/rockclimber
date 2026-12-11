@@ -93,6 +93,23 @@ export const GRIP = {
   drain: 13.5,       // grip lost per second at full load on a 1.0 hold (hands tire 1.5x faster than the original 9)
   holdMin: 0.5,      // a hand on a hold always loses at least this much per second: holding on never recovers
   freeRegen: 10,     // regen per second for a hand off the rock (shaking out with X, or standing with hands free)
+  /**
+   * A hand in a genuinely comfortable position (big hold, elbow naturally bent, around shoulder height, body on both
+   * feet carrying the weight, balanced, three other limbs on) regenerates slightly for a few seconds; held there longer
+   * it goes numb and drains, slowly more. The timer restarts when the hand moves to another hold or shakes out.
+   */
+  comfort: {
+    holds: ['jug', 'bar', 'ledge', 'horn', 'rail'] as string[], // holds a person can relax on
+    reach: [0.4, 0.85],   // shoulder-to-hand distance as a fraction of the full arm: not cramped, not stretched
+    up: [-0.05, 0.45],    // hand height above the shoulder (m): about shoulder height up to a bit above
+    side: 0.35,           // at most this far out to the side of the shoulder (m)
+    maxDrain: 2.0,        // only while the arm is doing little work (its usual drain would be below this, per second)
+    regen: 0.8,           // gained per second while comfortable and fresh
+    fresh: 5,             // seconds of that slight regeneration on the hold…
+    fade: 8,              // …fading to nothing by here…
+    numbFull: 20,         // …then going numb: draining from holdMin up to numbMax by this many seconds
+    numbMax: 1.2,         // per second
+  },
   chalkBoost: 35,    // grip restored by chalking up
   chalkUses: 3,      // chalk uses per checkpoint
 };
