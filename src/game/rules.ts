@@ -3,7 +3,7 @@
  * balance, grip fatigue, slips, bolts and checkpoints.
  */
 import * as THREE from 'three';
-import { V, clamp, lerp, ease } from '../core/math';
+import { V, clamp, lerp, ease, isCoarse } from '../core/math';
 import { GRIP, KEYAIM, CLIP, WALK, SUMMIT, LEDGES, onShelf } from '../config';
 import { overhang, bodyZ, clearOfRock, surf } from '../world/terrain';
 import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMarks, handsCan, feetCan, holdDist } from '../world/holds';
@@ -364,15 +364,16 @@ function climbPhysics(dt: number) {
       const share = load * w[id]! / wsum;
       let q = HOLD_TYPES[h.type].hand;
       if (h.type === 'sloper' && h.y < P.y + 0.75) q *= 1.6; // slopers only work with your weight hanging below them
-      // Hard positions drain; restful ones (easy hold, good feet, balanced) slowly recover. Continuous at the boundary.
-      const d = GRIP.drain * share * q;
-      l.grip += (GRIP.restRegen * clamp(1 - d / GRIP.restBelow, 0, 1) - d) * dt;
+      // Holding on always costs grip: hard positions fast, the most comfortable ones slowly (at least GRIP.holdMin).
+      // A hand only recovers off the rock (shaking out, or standing with hands free).
+      const d = Math.max(GRIP.holdMin, GRIP.drain * share * q);
+      l.grip -= d * dt;
       if (l.grip <= 0) { l.grip = 0; release(id, (id === 'lh' ? 'Left' : 'Right') + ' hand pumped out!'); return; }
     } else l.grip += GRIP.freeRegen * dt;
     l.grip = Math.min(100, l.grip);
   }
   const minGrip = Math.min(limbs.lh.grip, limbs.rh.grip);
-  if (minGrip < 25 && !game.pumpWarned) { game.pumpWarned = true; toast('Forearms pumping! Rest or chalk up', 'bad'); }
+  if (minGrip < 25 && !game.pumpWarned) { game.pumpWarned = true; toast(isCoarse ? 'Forearms pumping! Tap Let go to shake out a hand, or chalk up' : 'Forearms pumping! Shake out a hand (X) or chalk up (C)', 'bad'); }
   if (minGrip > 50) game.pumpWarned = false;
 
 }

@@ -24,6 +24,32 @@ function setLimb(id: LimbId, h: Hold | null) {
 }
 function settle() { body.P.copy(solveBody(currentContacts(), body.P).P); bodyFrame(body.P, currentContacts(), BF); }
 
+/** How much weight the arms carry right now (0..1), mirroring climbPhysics(): feet below the hips carry weight. */
+function armLoad() {
+  const P = body.P;
+  let f = 0;
+  for (const id of ['lf', 'rf'] as LimbId[]) { const h = held(id); if (h) f += clamp((P.y - h.y - 0.1) / 0.5, 0, 1) * HOLD_TYPES[h.type].foot * 0.45; }
+  return 1 - Math.min(f, 0.9);
+}
+/** Grip a hand on hold h loses per second carrying `share` of the body (holding on always costs at least holdMin). */
+function drainOn(h: Hold, share: number) {
+  let q = HOLD_TYPES[h.type].hand; if (h.type === 'sloper' && h.y < body.P.y + 0.75) q *= 1.6;
+  return Math.max(GRIP.holdMin, GRIP.drain * share * q);
+}
+/**
+ * Shake out a tired hand like a player would (X): let go with it while the other three limbs hold, until it's nearly
+ * full again; the other hand carries the whole arm load meanwhile. Only if that hand can afford it.
+ */
+function shakeOut(grip: Record<'lh' | 'rh', number>) {
+  const weak = grip.lh <= grip.rh ? 'lh' : 'rh', other = weak === 'lh' ? 'rh' : 'lh';
+  const ho = held(other);
+  if (!held(weak) || !ho || !(held('lf') || held('rf'))) return false;
+  const t = (98 - grip[weak]) / GRIP.freeRegen, cost = drainOn(ho, armLoad()) * t;
+  if (grip[other] - cost < 30) return false;
+  grip[weak] = 98; grip[other] -= cost;
+  return true;
+}
+
 /** Rough grip change over one move, mirroring climbPhysics(): feet below the hips carry weight. */
 function gripStep(grip: Record<'lh' | 'rh', number>) {
   const P = body.P;
@@ -35,10 +61,7 @@ function gripStep(grip: Record<'lh' | 'rh', number>) {
   for (const id of ['lh', 'rh'] as const) {
     const h = held(id);
     if (!h) { grip[id] = Math.min(100, grip[id] + GRIP.freeRegen * MOVE_TIME); continue; }
-    const share = (1 - f) / hands.length;
-    let q = HOLD_TYPES[h.type].hand; if (h.type === 'sloper' && h.y < P.y + 0.75) q *= 1.6;
-    const d = GRIP.drain * share * q;
-    grip[id] = Math.min(100, grip[id] + (GRIP.restRegen * clamp(1 - d / GRIP.restBelow, 0, 1) - d) * MOVE_TIME);
+    grip[id] -= drainOn(h, (1 - f) / hands.length) * MOVE_TIME;
   }
 }
 
@@ -187,6 +210,8 @@ function runPass(maxHelpers: number): RouteCheck {
     }
     setLimb(mv.id, mv.h); settle(); moves++;
     gripStep(grip);
+    // a tired hand: shake it out where the other three limbs hold (twice covers both hands), else chalk up
+    for (let k = 0; k < 2 && Math.min(grip.lh, grip.rh) < 75; k++) if (!shakeOut(grip)) break;
     if (Math.min(grip.lh, grip.rh) < 40 && chalk > 0) { chalk--; grip.lh = Math.min(100, grip.lh + GRIP.chalkBoost); grip.rh = Math.min(100, grip.rh + GRIP.chalkBoost); }
     if (Math.min(grip.lh, grip.rh) <= 5) {
       // would pump out here: give this stretch a rest jug and assume the climber shakes out on it
