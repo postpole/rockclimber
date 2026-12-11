@@ -74,6 +74,8 @@ export const room = {
   mySlot: 0,
   /** You created this room (you see its code to share; people joining are asked for their spot). */
   createdHere: false,
+  /** Collaborative: you've confirmed your climber and role; it can't be changed any more. */
+  spotLocked: false,
   error: '',
   remotes: new Map<string, Remote>(),
 };
@@ -197,11 +199,29 @@ function armTimeout() {
 
 /** Collaborative: take a free spot (climber `char`'s Hands or Feet). */
 export function pickSpot(char: number, role: Role) {
-  if (room.status !== 'in' || room.mode !== 'collab') return;
+  if (room.status !== 'in' || room.mode !== 'collab' || room.spotLocked) return;
   const me = mySpot();
   if (me && me.char === char && me.role === role) return;
   send({ t: 'pick', char, role });
 }
+const LOCK_KEY = 'rockclimber.spot.';
+/** Confirm your spot: from now on it's fixed (remembered for this room if you reload, so you get it back). */
+export function lockSpot() {
+  const me = mySpot();
+  if (!me) return;
+  room.spotLocked = true;
+  try { sessionStorage.setItem(LOCK_KEY + room.code, JSON.stringify(me)); } catch { /* not remembered */ }
+  changed();
+}
+/** How many climbers the people in the room need: two people each, at least one (plus any climber someone is on). */
+export function climbersNeeded() {
+  const people = room.remotes.size + 1;
+  let n = Math.max(1, Math.ceil(people / 2));
+  for (const s of Object.values(room.roles)) if (s) n = Math.max(n, s.char + 1);
+  return Math.min(ROOM.lanes, n);
+}
+/** Called when the server refuses a spot (someone else just took it). */
+export const refusedListeners: (() => void)[] = [];
 
 /**
  * Back to the normal-size solo rock (the wide one is only for rooms): reload at the plain address, without anything
@@ -226,7 +246,7 @@ export function leaveRoom(announce = true, msg = '', reload = true) {
   sock?.close();
   for (const id of [...room.remotes.keys()]) removeRemote(id);
   finishedAt.clear();
-  Object.assign(room, { status: 'off', code: '', name: '', myId: '', mySlot: 0, mode: 'competitive', roles: {} });
+  Object.assign(room, { status: 'off', code: '', name: '', myId: '', mySlot: 0, mode: 'competitive', roles: {}, spotLocked: false });
   team.on = false;
   Object.assign(ctrl, { limbs: 'all', mirror: false, ready: true, waitMsg: '' });
   climber.visible = true;
@@ -259,6 +279,7 @@ function goToLane(lane: number, fresh: boolean) {
  * whether your climber is a mirror of your partner's. Called on joining and whenever the roles change.
  */
 let lastSpotKey = '';
+let pendingRelock: Spot | null = null;
 function applyRoles(first: boolean) {
   const prevLane = team.mySlot;
   if (room.mode === 'competitive') {
@@ -300,7 +321,14 @@ function onMessage(m: FromServer) {
     Object.assign(room, { status: 'in', code: m.code, myId: m.you, mySlot: m.slot, name: cleanName(m.roomName), mode: m.mode === 'collab' ? 'collab' : 'competitive', roles: m.roles ?? {} });
     for (const p of m.players) addRemote(remoteInfo(p));
     lastSpotKey = '';
+    room.spotLocked = false;
     applyRoles(true);
+    // rejoining after a reload: take back the spot you'd confirmed in this room
+    if (room.mode === 'collab') {
+      let saved: Spot | null = null;
+      try { saved = JSON.parse(sessionStorage.getItem(LOCK_KEY + m.code) || 'null'); } catch { /* none */ }
+      if (saved) { const me = mySpot(); if (me && me.char === saved.char && me.role === saved.role) room.spotLocked = true; else { pendingRelock = saved; send({ t: 'pick', char: saved.char, role: saved.role }); } }
+    }
     setUrl({ room: m.code, create: null });
     changed();
     const who = room.mode === 'collab' ? `the ${mySpot()?.role === 'feet' ? 'Feet' : 'Hands'} of ${climberName(charOf(''))}` : climberName(room.mySlot);
@@ -309,8 +337,13 @@ function onMessage(m: FromServer) {
   } else if (m.t === 'join') { addRemote(remoteInfo(m.p)); toast(`Someone joined the room`, 'good'); }
   else if (m.t === 'leave') { const r = room.remotes.get(m.id); if (r) toast(`${playerLabel(m.id)} left the room`); removeRemote(m.id); delete room.roles[m.id]; applyRoles(false); }
   else if (m.t === 'state') updateRemote(m.id, m.s);
-  else if (m.t === 'roles') { room.roles = m.roles; applyRoles(false); }
-  else if (m.t === 'refused') toast('That spot was just taken', 'bad');
+  else if (m.t === 'roles') {
+    room.roles = m.roles;
+    const me = mySpot();
+    if (pendingRelock && me && me.char === pendingRelock.char && me.role === pendingRelock.role) { room.spotLocked = true; pendingRelock = null; }
+    applyRoles(false);
+  }
+  else if (m.t === 'refused') { toast('That spot was just taken', 'bad'); for (const f of refusedListeners) f(); }
   else if (m.t === 'from') onDirect(m.id, m.m);
   else if (m.t === 'error') fail(m.why === 'no-room' ? `No open room called ${room.code}` : m.why === 'full' ? `Room ${room.code} is full` : 'The room server is busy. Try again soon.');
 }

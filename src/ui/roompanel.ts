@@ -8,7 +8,7 @@
 import { ROOM } from '../config';
 import {
   room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, roomsAvailable, watch, standings, roster,
-  climberName, charColor, charOf, mySpot, pickSpot, joinedListeners, type RoomMode, type Role,
+  climberName, charColor, charOf, mySpot, pickSpot, lockSpot, climbersNeeded, joinedListeners, refusedListeners, type RoomMode, type Role,
 } from '../net/room';
 import { view, ctrl } from '../game/state';
 import { isCoarse } from '../core/math';
@@ -84,7 +84,7 @@ export function updateRoomUI() {
   b.style.display = r || waiting ? '' : 'none';
   $('hint').style.visibility = r || waiting ? 'hidden' : '';
   if (r) b.innerHTML = `👁 Watching <b style="color:${charColor(charOf(r.info.id))}">${esc(climberName(charOf(r.info.id)))}</b><button id="btnBackToMe">Back to me${isCoarse ? '' : ` (${charOf('') + 1})`}</button>`;
-  else if (waiting) b.innerHTML = `⏳ ${esc(ctrl.waitMsg)}<button id="btnOpenSpots">Change</button>`;
+  else if (waiting) b.innerHTML = `⏳ ${esc(ctrl.waitMsg)}<button id="btnOpenSpots">Selections</button>`;
 }
 /** Watch climber number `n` (1–4 keys); your own climber = back to you. */
 export function watchSlot(slot: number) {
@@ -94,24 +94,78 @@ export function watchSlot(slot: number) {
   if (r) watch(r.info.id);
 }
 
-/* ---- collaborative: pick your spot (a climber and Hands or Feet) ---- */
-function renderSpots() {
-  const me = mySpot();
-  const taken = new Map<string, string>(); // "char|role" -> id
-  for (const [id, s] of Object.entries(room.roles)) if (s) taken.set(`${s.char}|${s.role}`, id);
-  const cell = (c: number, role: Role) => {
-    const id = taken.get(`${c}|${role}`), mine = !!me && me.char === c && me.role === role;
-    const label = role === 'hands' ? '✋ Hands' : '🦶 Feet', state = mine ? 'You' : id ? 'Taken' : 'Free';
-    return `<button data-char="${c}" data-role="${role}" class="${mine ? 'me' : ''}" ${id && !mine ? 'disabled' : ''}>${label}<small>${state}</small></button>`;
-  };
-  $('spotGrid').innerHTML = Array.from({ length: ROOM.lanes }, (_, c) =>
-    `<div class="srow"><span class="sname"><i style="background:${charColor(c)}"></i>${climberName(c)}</span>${cell(c, 'hands')}${cell(c, 'feet')}</div>`).join('');
-  $('spotWait').textContent = ctrl.ready ? '' : `⏳ ${ctrl.waitMsg}. Share the room link so a friend can join.`;
+/* ---- collaborative: choose your climber, then hands or feet, then confirm (final) ---- */
+let pickChar = -1, pickRole: Role | null = null, waitingFor: { char: number; role: Role } | null = null;
+const spotStep = (n: 1 | 2 | 3) => { show('spotStep1', n === 1); show('spotStep2', n === 2); show('spotView', n === 3); };
+/** Who's on climber c: { hands: id | undefined, feet: id | undefined } */
+function occupants(c: number) {
+  const o: Partial<Record<Role, string>> = {};
+  for (const [id, s] of Object.entries(room.roles)) if (s && s.char === c) o[s.role] = id;
+  return o;
 }
-const openSpots = () => { if (room.mode !== 'collab' || room.status !== 'in') return; renderSpots(); $('spotPanel').classList.remove('hidden'); };
+const isMe = (id?: string) => !!id && id === room.myId;
+/** Step 1: the climbers the people in the room need (two per climber), with who's on each. */
+function renderClimbers() {
+  const n = climbersNeeded();
+  $('spotClimbers').innerHTML = Array.from({ length: n }, (_, c) => {
+    const o = occupants(c);
+    const free = (['hands', 'feet'] as Role[]).filter(r => !o[r] || isMe(o[r]));
+    const tag = (r: Role) => (isMe(o[r]) ? 'you (not confirmed)' : o[r] ? 'taken' : 'free');
+    return `<button class="sclimb" data-char="${c}" ${free.length ? '' : 'disabled'}><i style="background:${charColor(c)}"></i><span class="st"><b>${climberName(c)}</b><span>✋ Hands: ${tag('hands')} · 🦶 Feet: ${tag('feet')}</span></span><span class="go">${free.length ? '›' : 'Full'}</span></button>`;
+  }).join('');
+}
+/** Step 2: hands or feet on the chosen climber. */
+function renderRoles() {
+  const o = occupants(pickChar);
+  $('spotRoleTitle').innerHTML = `<i class="dot" style="background:${charColor(pickChar)}"></i>${climberName(pickChar)}: hands or feet?`;
+  const card = (r: Role, icon: string, title: string, what: string) => {
+    const taken = !!o[r] && !isMe(o[r]);
+    return `<button class="srole${pickRole === r ? ' on' : ''}" data-role="${r}" ${taken ? 'disabled' : ''}><span class="ri2">${icon}</span><span class="st"><b>${title}</b><span>${taken ? 'Taken' : what}</span></span></button>`;
+  };
+  $('spotRoles').innerHTML = card('hands', '✋', 'Hands', 'Q / E to move the hands · clips · chalk') + card('feet', '🦶', 'Feet', 'A / D to move the feet');
+  ($('spotConfirm') as HTMLButtonElement).disabled = !pickRole || !!waitingFor;
+  $('spotConfirm').textContent = waitingFor ? 'Confirming…' : 'Confirm';
+}
+/** After confirming: everyone's selections (read only). */
+function renderSelections() {
+  const n = climbersNeeded(), me = mySpot();
+  $('spotViewLead').textContent = me ? `You're the ${me.role === 'hands' ? 'Hands' : 'Feet'} of ${climberName(me.char)}. Selections are final.` : '';
+  $('spotTable').innerHTML = Array.from({ length: n }, (_, c) => {
+    const o = occupants(c);
+    const cell = (r: Role) => `<span class="${isMe(o[r]) ? 'me' : o[r] ? 'taken' : 'free'}">${r === 'hands' ? '✋ Hands' : '🦶 Feet'}<small>${isMe(o[r]) ? 'You' : o[r] ? 'Taken' : 'Waiting for someone'}</small></span>`;
+    return `<div class="srow"><span class="sname"><i style="background:${charColor(c)}"></i>${climberName(c)}</span>${cell('hands')}${cell('feet')}</div>`;
+  }).join('');
+}
+function renderSpots() {
+  if (room.spotLocked) { spotStep(3); renderSelections(); return; }
+  if (pickChar >= 0) { spotStep(2); renderRoles(); } else { spotStep(1); renderClimbers(); }
+}
+const openSpots = () => {
+  if (room.mode !== 'collab' || room.status !== 'in') return;
+  if (!room.spotLocked) { pickChar = -1; pickRole = null; waitingFor = null; }
+  renderSpots(); $('spotPanel').classList.remove('hidden');
+};
+const closeSpots = () => {
+  $('spotPanel').classList.add('hidden');
+  if (room.createdHere && room.spotLocked && !shownCodeAfterPick) { shownCodeAfterPick = true; $('roomPanel').classList.remove('hidden'); render(); } // creator: now the code to share
+};
+let shownCodeAfterPick = false;
+/** Your choice went through: lock it (final) and show everyone's selections. */
+function onRolesForPick() {
+  const me = mySpot();
+  if (waitingFor && me && me.char === waitingFor.char && me.role === waitingFor.role) { waitingFor = null; lockSpot(); toast(`You're the ${me.role === 'hands' ? 'Hands' : 'Feet'} of ${climberName(me.char)} ✓`, 'good'); }
+}
+/** The badge on the main screen: your climber and limbs (tap for everyone's selections). */
+function renderBadge() {
+  const b = $('mySpotBadge'), me = room.status === 'in' && room.mode === 'collab' ? mySpot() : null;
+  b.style.display = me ? '' : 'none';
+  if (me) b.innerHTML = `<i style="background:${charColor(me.char)}"></i><span>${climberName(me.char)} · ${me.role === 'hands' ? '✋ Hands' : '🦶 Feet'}</span>${room.spotLocked ? '' : '<em>choose</em>'}`;
+}
 
 function render() {
   renderList();
+  renderBadge();
+  if (waitingFor) onRolesForPick();
   if (!$('spotPanel').classList.contains('hidden')) renderSpots();
   const s = room.status, inRoom = s === 'in';
   const choosing = s === 'off' && $('roomModes').dataset.on === '1';
@@ -132,6 +186,7 @@ function render() {
   $('roomCountTxt').textContent = `${n} / ${maxPeople()} ${room.mode === 'collab' ? 'people' : 'climbers'}`;
   $('roomModeTxt').textContent = room.mode === 'collab' ? `🤝 Collaborative · you're ${mySpot()?.role === 'feet' ? 'the Feet' : 'the Hands'} of ${climberName(charOf(''))}` : '🏁 Competitive';
   show('btnChangeSpot', room.mode === 'collab');
+  $('btnChangeSpot').textContent = room.spotLocked ? 'Selections' : 'Choose climber';
   $('roomPlayers').innerHTML = roster().map(p => {
     const where = p.you ? '' : p.mode === 'topout' ? '🏁 top' : p.mode === 'falling' ? 'falling' : p.mode === 'title' ? 'getting ready' : `${p.h.toFixed(1)} m`;
     return `<div class="prow"><i style="background:${charColor(p.char)}"></i><span class="pn">${esc(p.label)}</span>${p.you ? '<em>you</em>' : ''}<span class="ph">${where}</span></div>`;
@@ -167,18 +222,37 @@ export function setupRoomPanel() {
   if (!navigator.share) share.style.display = 'none';
   share.addEventListener('click', () => { navigator.share?.({ title: 'Rockclimber', text: `Climb with me! Room ${room.code}`, url: roomLink() }).catch(() => {}); });
   $('btnLeaveRoom').addEventListener('click', () => leaveRoom());
-  // collaborative spots
+  // collaborative: choose a climber → hands or feet → confirm (final); afterwards the same pop-up shows the selections
   $('btnChangeSpot').addEventListener('click', () => { close(); openSpots(); });
-  $('spotGrid').addEventListener('click', e => {
+  $('mySpotBadge').addEventListener('click', openSpots);
+  $('spotClimbers').addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
-    if (b && !b.disabled) pickSpot(Number(b.dataset.char), b.dataset.role as Role);
+    if (!b || b.disabled) return;
+    pickChar = Number(b.dataset.char); const me = mySpot();
+    pickRole = me && me.char === pickChar ? me.role : null;
+    renderSpots();
   });
-  $('btnSpotDone').addEventListener('click', () => $('spotPanel').classList.add('hidden'));
-  // joining a collaborative room: pick your spot (the creator starts as Climber 1's Hands and sees the code to share)
-  joinedListeners.push(() => { if (room.mode === 'collab' && !room.createdHere) { panel.classList.add('hidden'); openSpots(); } });
+  $('spotRoles').addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    if (!b || b.disabled) return;
+    pickRole = b.dataset.role as Role; renderRoles();
+  });
+  $('spotBack').addEventListener('click', () => { pickChar = -1; pickRole = null; waitingFor = null; renderSpots(); });
+  $('spotConfirm').addEventListener('click', () => {
+    if (pickChar < 0 || !pickRole) return;
+    const me = mySpot();
+    waitingFor = { char: pickChar, role: pickRole };
+    if (me && me.char === pickChar && me.role === pickRole) onRolesForPick(); else pickSpot(pickChar, pickRole);
+    renderSpots();
+  });
+  refusedListeners.push(() => { waitingFor = null; pickChar = -1; pickRole = null; renderSpots(); });
+  $('spotViewDone').addEventListener('click', closeSpots);
+  $('spotClose').addEventListener('click', closeSpots);
+  // entering a collaborative room: everyone chooses their climber and limbs first
+  joinedListeners.push(() => { if (room.mode === 'collab' && !room.spotLocked) { panel.classList.add('hidden'); openSpots(); } });
   addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (!$('spotPanel').classList.contains('hidden')) { $('spotPanel').classList.add('hidden'); e.stopImmediatePropagation(); }
+    if (!$('spotPanel').classList.contains('hidden')) { closeSpots(); e.stopImmediatePropagation(); }
     else if (!panel.classList.contains('hidden')) { close(); e.stopImmediatePropagation(); }
   }, true);
   onRoomChange(render);

@@ -158,7 +158,7 @@
   .room #roomLink{font-size:13px;opacity:.85}
   .room .share,.room .leave{display:block;width:100%;min-height:44px;margin-top:10px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);font-weight:700}
   .room .leave{background:transparent;border-color:rgba(255,90,79,.5);color:#ffb3ab}
-  .room .plhead{display:flex;justify-content:space-between;margin:16px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+  .room .plhead{display:flex;justify-content:space-between;margin:18px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
   .room .plist{display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow:auto}
   .room .prow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.06);font-size:14px}
   .room .prow i{width:12px;height:12px;border-radius:50%;flex:none}
@@ -211,16 +211,8 @@
   .room .modecard.open .mmore{display:block}
   .room .back{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;padding:0 12px;border:0;border-radius:10px;background:transparent;opacity:.8}
   .room .back:hover{background:rgba(255,255,255,.08);opacity:1}
-  .room .modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:13px}
+  .room .modeline{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);font-size:13px;line-height:1.4}
   .room .spotbtn{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);font-weight:700;font-size:13px}
-  .spots #spotGrid{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
-  .spots .srow{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.06)}
-  .spots .sname{display:flex;align-items:center;gap:8px;font-weight:700;min-width:96px}
-  .spots .sname i{width:12px;height:12px;border-radius:50%}
-  .spots .srow button{min-height:48px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);font-size:13px;line-height:1.2}
-  .spots .srow button small{display:block;opacity:.75;font-size:11px}
-  .spots .srow button.me{border-color:#ffe066;background:rgba(255,190,60,.25)}
-  .spots .srow button:disabled{opacity:.45}
 
   /* phones: full screen hides every panel except the grip bars, each sliding off to its own side */
   .touch-btn{display:none}
@@ -235,3 +227,39 @@
   body.focus #hud .leftcol *,body.focus #hud .rightcol *,body.focus #limbPad *{pointer-events:none}
   #btnUnfocus{display:none;position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:44px;height:44px;border-radius:12px;background:var(--panel);border:1px solid rgba(255,255,255,.25);font-size:20px;pointer-events:auto;z-index:3;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   body.focus #btnUnfocus{display:block}
+
+  /* in-room panel: room under the title */
+  .room #roomOn{margin-top:16px}
+  .room .linkrow{margin-bottom:0}
+  .room .share{margin-top:12px}
+  .room .spotbtn{flex:none;white-space:nowrap}
+  .room .leave{margin-top:14px}
+  /* collaborative: choose a climber (step 1), hands or feet (step 2), then everyone's selections */
+  .spots h1{display:flex;align-items:center;gap:10px}
+  .spots .dot{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none}
+  #spotClimbers,#spotRoles,#spotTable{display:flex;flex-direction:column;gap:10px;margin-bottom:4px}
+  .spots .sclimb,.spots .srole{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:12px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);text-align:left}
+  .spots .sclimb:hover:not(:disabled),.spots .srole:hover:not(:disabled){background:rgba(255,154,60,.12);border-color:rgba(255,154,60,.4)}
+  .spots .sclimb:disabled,.spots .srole:disabled{opacity:.45}
+  .spots .sclimb i{width:14px;height:14px;border-radius:50%;flex:none}
+  .spots .st{display:flex;flex-direction:column;gap:4px;flex:1;line-height:1.3}
+  .spots .st b{font-size:16px}
+  .spots .st span{font-size:12.5px;opacity:.8}
+  .spots .go{font-size:22px;opacity:.7}
+  .spots .ri2{font-size:28px;width:34px;text-align:center}
+  .spots .srole.on{border-color:#ffe066;background:rgba(255,190,60,.22)}
+  .spots .sactions{display:flex;align-items:center;gap:10px;margin-top:14px}
+  .spots .sactions .big{flex:1;width:auto}
+  .spots .sactions .big:disabled{opacity:.5;box-shadow:none}
+  .spots .srow{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06)}
+  .spots .sname{display:flex;align-items:center;gap:8px;font-weight:700;min-width:96px}
+  .spots .sname i{width:12px;height:12px;border-radius:50%}
+  .spots .srow > span:not(.sname){padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.14);font-size:13px;line-height:1.2}
+  .spots .srow small{display:block;opacity:.75;font-size:11px;margin-top:2px}
+  .spots .srow .me{border-color:#ffe066;background:rgba(255,190,60,.22)}
+  .spots .srow .free{opacity:.6}
+  #spotView .big{margin-top:14px}
+  /* main screen: your climber and limbs (tap for everyone's) */
+  #mySpotBadge{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;font-size:13px;font-weight:700;border-radius:12px;pointer-events:auto;text-align:left}
+  #mySpotBadge i{width:10px;height:10px;border-radius:50%;flex:none}
+  #mySpotBadge em{font-style:normal;font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border-radius:6px;background:#ffe066;color:#3a2a00}
