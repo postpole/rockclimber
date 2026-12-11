@@ -8,7 +8,8 @@
 import { ROOM } from '../config';
 import {
   room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, roomsAvailable, watch, standings, roster,
-  climberName, charColor, charOf, mySpot, pickSpot, lockSpot, climbersNeeded, joinedListeners, refusedListeners, type RoomMode, type Role,
+  climberName, charColor, charOf, mySpot, pickSpot, lockSpot, climbersNeeded, joinedListeners, refusedListeners,
+  switchLimbs, answerSwap, swapAskListeners, type RoomMode, type Role,
 } from '../net/room';
 import { view, ctrl } from '../game/state';
 import { isCoarse } from '../core/math';
@@ -129,7 +130,14 @@ function renderRoles() {
 /** After confirming: everyone's selections (read only). */
 function renderSelections() {
   const n = climbersNeeded(), me = mySpot();
-  $('spotViewLead').textContent = me ? `You're the ${me.role === 'hands' ? 'Hands' : 'Feet'} of ${climberName(me.char)}. Selections are final.` : '';
+  $('spotViewLead').textContent = me ? `You're the ${me.role === 'hands' ? 'Hands' : 'Feet'} of ${climberName(me.char)}. Your climber is fixed; you can swap hands and feet with your partner.` : '';
+  // switch limbs on your own climber: straight away if the other half is free, else your partner is asked
+  const sw = $('spotSwitch');
+  sw.style.display = me ? '' : 'none';
+  if (me) {
+    const other = me.role === 'hands' ? 'feet' : 'hands', taken = !!occupants(me.char)[other as Role];
+    sw.innerHTML = `🔄 Switch to ${other === 'hands' ? '✋ Hands' : '🦶 Feet'}<small>${taken ? 'asks your partner to swap' : 'free: switch now'}</small>`;
+  }
   $('spotTable').innerHTML = Array.from({ length: n }, (_, c) => {
     const o = occupants(c);
     const cell = (r: Role) => `<span class="${isMe(o[r]) ? 'me' : o[r] ? 'taken' : 'free'}">${r === 'hands' ? '✋ Hands' : '🦶 Feet'}<small>${isMe(o[r]) ? 'You' : o[r] ? 'Taken' : 'Waiting for someone'}</small></span>`;
@@ -247,6 +255,18 @@ export function setupRoomPanel() {
   });
   refusedListeners.push(() => { waitingFor = null; pickChar = -1; pickRole = null; renderSpots(); });
   $('spotViewDone').addEventListener('click', closeSpots);
+  $('spotSwitch').addEventListener('click', () => { switchLimbs(); });
+  // your partner asks to swap Hands and Feet
+  let swapFrom = '';
+  swapAskListeners.push(from => {
+    const me = mySpot();
+    if (!me) return;
+    swapFrom = from;
+    $('swapAskText').textContent = `Your partner on ${climberName(me.char)} wants to swap: you'd take the ${me.role === 'hands' ? 'feet (A / D)' : 'hands (Q / E, clips, chalk)'}.`;
+    $('swapAsk').classList.remove('hidden');
+  });
+  $('swapYes').addEventListener('click', () => { $('swapAsk').classList.add('hidden'); answerSwap(swapFrom, true); });
+  $('swapNo').addEventListener('click', () => { $('swapAsk').classList.add('hidden'); answerSwap(swapFrom, false); });
   $('spotClose').addEventListener('click', closeSpots);
   // entering a collaborative room: everyone chooses their climber and limbs first
   joinedListeners.push(() => { if (room.mode === 'collab' && !room.spotLocked) { panel.classList.add('hidden'); openSpots(); } });

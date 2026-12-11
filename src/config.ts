@@ -90,9 +90,10 @@ export const LEG = CL.TH + CL.SH;
 
 /** Grip fatigue tuning. */
 export const GRIP = {
-  drain: 9,          // grip lost per second at full load on a 1.0 hold
+  drain: 13.5,       // grip lost per second at full load on a 1.0 hold (was 9: hands tire 1.5x faster, in every mode)
   restRegen: 5,      // regen per second for a hand on a hold doing no work (fades out as the hold gets harder)
-  restBelow: 2.5,    // a hand only recovers on a hold while its drain is below this (per second): easy holds, good feet
+  restBelow: 3.75,   // a hand only recovers on a hold while its drain is below this (per second): easy holds, good feet
+                     // (scaled with drain, so the same restful positions still recover, at the same rate)
   freeRegen: 12,     // regen per second for a free (shaking-out) hand
   chalkBoost: 35,    // grip restored by chalking up
   chalkUses: 3,      // chalk uses per checkpoint

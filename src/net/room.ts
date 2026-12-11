@@ -24,7 +24,7 @@ import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT } from '../config';
 import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, type Pose } from '../climber/body';
 import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
 import { game, team, view, ctrl, moveListeners } from '../game/state';
-import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select } from '../game/rules';
+import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove } from '../game/rules';
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { holds } from '../world/holds';
 import { routeStart, laneStarts } from '../world/route';
@@ -42,12 +42,15 @@ interface Snap { p: number[]; g: number; h: number; m: string; f: number; tm: nu
 type Direct =
   | { t: 'move'; limb: 'lf' | 'rf'; hold: number }      // Feet → Hands: put this foot on this hold
   | { t: 'refused'; why: string }                        // Hands → Feet: that foot move didn't work
-  | { t: 'clips'; list: { x: number; y: number }[]; wait: number }; // Hands → Feet: your climber's clips
+  | { t: 'clips'; list: { x: number; y: number }[]; wait: number } // Hands → Feet: your climber's clips
+  | { t: 'swapAsk' }                                     // either partner: shall we trade Hands and Feet?
+  | { t: 'swapNo' };                                     // the answer was no
 type ToServer =
   | { t: 'create'; name: string; seed: number; level: string; mode: RoomMode }
   | { t: 'join'; code: string }
   | { t: 'state'; s: Snap }
   | { t: 'pick'; char: number; role: Role }
+  | { t: 'swap'; with: string }
   | { t: 'to'; id: string; m: Direct }
   | { t: 'leave' };
 type FromServer =
@@ -213,6 +216,25 @@ export function lockSpot() {
   try { sessionStorage.setItem(LOCK_KEY + room.code, JSON.stringify(me)); } catch { /* not remembered */ }
   changed();
 }
+/**
+ * Switch between Hands and Feet on your own climber (your climber stays fixed). If the other limbs are free you switch
+ * straight away; if your partner has them, they're asked to swap with you.
+ */
+export function switchLimbs() {
+  const me = mySpot();
+  if (!me || room.status !== 'in' || room.mode !== 'collab') return;
+  const other: Role = me.role === 'hands' ? 'feet' : 'hands', p = partnerId();
+  if (!p) { send({ t: 'pick', char: me.char, role: other }); return; }
+  send({ t: 'to', id: p, m: { t: 'swapAsk' } });
+  toast('Asked your partner to swap limbs…');
+}
+/** Answer your partner's swap request. */
+export function answerSwap(from: string, yes: boolean) {
+  if (yes) send({ t: 'swap', with: from }); else send({ t: 'to', id: from, m: { t: 'swapNo' } });
+}
+/** Called with the id of a partner who asks to swap limbs (the panel asks you). */
+export const swapAskListeners: ((from: string) => void)[] = [];
+
 /** How many climbers the people in the room need: two people each, at least one (plus any climber someone is on). */
 export function climbersNeeded() {
   const people = room.remotes.size + 1;
@@ -296,11 +318,13 @@ function applyRoles(first: boolean) {
     const key = `${char}${role}`;
     const switched = !first && key !== lastSpotKey;
     lastSpotKey = key;
-    goToLane(char, switched || (first && false) || (!first && prevLane !== char));
+    // a new climber starts afresh on the ground; swapping Hands and Feet on the same climber carries on the climb
+    goToLane(char, !first && prevLane !== char);
+    if (switched && room.spotLocked) { try { sessionStorage.setItem(LOCK_KEY + room.code, JSON.stringify({ char, role })); } catch { /* not remembered */ } }
     climber.visible = !ctrl.mirror; // the Feet person sees their partner's climber (the one the Hands person runs)
     if (ctrl.mirror) { clearClips(); game.clipCooldown = 0; mirrorSeen = false; }
     if (role === 'hands') sentClips = -1; // (re)send your climber's clips to a new partner
-    if (game.selected && !ctrl.ready) select(null);
+    if (game.selected && (!ctrl.ready || !mayMove(game.selected, true))) select(null);
     if (switched) toast(`You're the ${role === 'hands' ? 'Hands' : 'Feet'} of ${name}`, 'good');
   }
   for (const r of room.remotes.values()) restyleRemote(r);
@@ -363,6 +387,8 @@ function onDirect(from: string, m: Direct) {
     if (!ev.ok) { send({ t: 'to', id: from, m: { t: 'refused', why: ev.why || "Can't go there" } }); return; }
     tryMove(m.limb, h);
   } else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
+  else if (m.t === 'swapAsk') for (const f of swapAskListeners) f(from);
+  else if (m.t === 'swapNo') toast('Your partner kept their limbs', 'bad');
   else if (m.t === 'clips' && ctrl.mirror) {
     clearClips();
     for (const c of m.list) addClip(c.x, c.y, null, -1);

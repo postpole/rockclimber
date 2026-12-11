@@ -9,9 +9,10 @@
  *                  (roles: id -> {char, role}). People pick a free spot; a new person gets the first free one.
  * The server relays each player's messages to the others in the room:
  *   client -> server: create {name, seed, level, mode} | join {code} | state {s} | clip {x, y} | pick {char, role}
- *                     | to {id, m} | leave
+ *                     | swap {with} | to {id, m} | leave
  *   server -> client: welcome {...room, you, slot, mode, roles} | join {p} | leave {id} | state {id, s}
  *                     | clip {x, y, by: id} | roles {roles} | from {id, m} | refused {why} | error {why}
+ * `swap` trades Hands and Feet between the two people of one climber (sent by the one who accepted the other's request).
  * `to` delivers a message to one player of the room (collaborative: the Feet person sends foot moves to their Hands
  * person, who runs the climber). A room stays open while anyone is in it (and EMPTY_GRACE_MS after the last one
  * leaves, so a reload can rejoin).
@@ -146,6 +147,14 @@ function handle(ws, m) {
       if (char == null || !role) return;
       for (const [id, r] of room.roles) if (id !== ws.id && r && r.char === char && r.role === role) return send(ws, { t: 'refused', why: 'taken' });
       room.roles.set(ws.id, { char, role });
+      return toAll(room, { t: 'roles', roles: rolesOf(room) });
+    }
+    case 'swap': {
+      if (!room || room.mode !== 'collab' || typeof m.with !== 'string') return;
+      const a = room.roles.get(ws.id), b = room.roles.get(m.with);
+      if (!a || !b || a.char !== b.char || a.role === b.role) return send(ws, { t: 'refused', why: 'swap' });
+      room.roles.set(ws.id, { char: a.char, role: b.role });
+      room.roles.set(m.with, { char: b.char, role: a.role });
       return toAll(room, { t: 'roles', roles: rolesOf(room) });
     }
     case 'to': {

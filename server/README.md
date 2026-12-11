@@ -124,7 +124,7 @@ outside), and check you see each other on the wall.
 
 ## Updating the server later
 
-> **After the room modes update (competitive / collaborative):** run the update below once. Until then the live room
+> **After the room modes update (competitive / collaborative), and again after the Hands/Feet swap update:** run the update below once. Until then the live room
 > server only knows the old protocol: competitive rooms still work, collaborative rooms don't (nobody gets a Hands /
 > Feet spot).
 
