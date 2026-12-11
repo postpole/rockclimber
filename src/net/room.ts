@@ -203,11 +203,14 @@ export function pickSpot(char: number, role: Role) {
   send({ t: 'pick', char, role });
 }
 
-/** Back to the normal-size solo rock (the wide one is only for rooms): reload without the room in the URL. */
+/**
+ * Back to the normal-size solo rock (the wide one is only for rooms): reload at the plain address, without anything
+ * the room put in it (room code, lanes, and the room's route seed/level).
+ */
 function backToSoloWall(msg: string) {
   try { sessionStorage.setItem(MSG_KEY, msg); } catch { /* no message after the reload */ }
   const q = new URLSearchParams(location.search);
-  for (const k of ['room', 'create', 'lanes']) q.delete(k);
+  for (const k of ['room', 'create', 'lanes', 'seed', 'level']) q.delete(k);
   const s = q.toString();
   location.replace(location.pathname + (s ? '?' + s : ''));
 }
