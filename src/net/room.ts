@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT } from '../config';
 import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, type Pose } from '../climber/body';
 import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
-import { game, team, view, ctrl, moveListeners } from '../game/state';
+import { game, team, view, ctrl, moveListeners, kbAim, remoteAim } from '../game/state';
 import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove } from '../game/rules';
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { holds } from '../world/holds';
@@ -43,6 +43,7 @@ type Direct =
   | { t: 'move'; limb: 'lf' | 'rf'; hold: number }      // Feet → Hands: put this foot on this hold
   | { t: 'refused'; why: string }                        // Hands → Feet: that foot move didn't work
   | { t: 'clips'; list: { x: number; y: number }[]; wait: number } // Hands → Feet: your climber's clips
+  | { t: 'aim'; limb: 'lf' | 'rf' | null; p?: number[] } // Feet → Hands: the foot I'm steering is here (null: stopped)
   | { t: 'swapAsk' }                                     // either partner: shall we trade Hands and Feet?
   | { t: 'swapNo' };                                     // the answer was no
 type ToServer =
@@ -386,6 +387,10 @@ function onDirect(from: string, m: Direct) {
     const ev = evaluatePlacement(m.limb, { point: h.pos.clone(), hold: h });
     if (!ev.ok) { send({ t: 'to', id: from, m: { t: 'refused', why: ev.why || "Can't go there" } }); return; }
     tryMove(m.limb, h);
+  } else if (m.t === 'aim' && !ctrl.mirror) {
+    // your Feet partner is steering a foot: it follows their pointer on your climber (expires if they go quiet)
+    if (m.limb && Array.isArray(m.p) && m.p.length === 3) { remoteAim.limb = m.limb; remoteAim.p.set(m.p[0] / 1000, m.p[1] / 1000, m.p[2] / 1000); remoteAim.until = performance.now() + 400; }
+    else remoteAim.limb = null;
   } else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
   else if (m.t === 'swapAsk') for (const f of swapAskListeners) f(from);
   else if (m.t === 'swapNo') toast('Your partner kept their limbs', 'bad');
@@ -561,7 +566,7 @@ export function ropeTargets(): { leader: THREE.Vector3; team?: THREE.Vector3[] }
 }
 
 /* ---- per frame ---- */
-let sendT = 0, listT = 0, lastState = '', sentClips = -1;
+let sendT = 0, listT = 0, lastState = '', sentClips = -1, aimT = 0, aimSent = false;
 const _snap: Snap = { p: new Array(POSE_KEYS.length * 3).fill(0), g: 0, h: 0, m: '', f: 0, tm: 0 };
 const _hs = [-1, -1, -1, -1], _bp = [0, 0, 0], _gr = [100, 100];
 export function updateRoom(dt: number) {
@@ -574,8 +579,15 @@ export function updateRoom(dt: number) {
       const p = partnerId();
       if (p && sentClips !== bolts.length) { sentClips = bolts.length; send({ t: 'to', id: p, m: { t: 'clips', list: bolts.map(b => ({ x: b.x, y: b.y })), wait: game.clipCooldown } }); }
     }
+    // collaborative Feet person: tell your partner where the foot you're steering is, so it follows your pointer
+    if (ctrl.mirror) {
+      const p = partnerId(), steering = kbAim.active && (kbAim.limb === 'lf' || kbAim.limb === 'rf') ? kbAim.limb : null;
+      aimT += dt;
+      if (p && steering && aimT >= 1 / ROOM.collabHz) { aimT = 0; aimSent = true; send({ t: 'to', id: p, m: { t: 'aim', limb: steering, p: [Math.round(kbAim.p.x * 1000), Math.round(kbAim.p.y * 1000), Math.round(kbAim.p.z * 1000)] } }); }
+      else if (p && !steering && aimSent) { aimSent = false; send({ t: 'to', id: p, m: { t: 'aim', limb: null } }); }
+    }
     sendT += dt;
-    if (runner && sendT >= 1 / ROOM.sendHz) {
+    if (runner && sendT >= 1 / (room.mode === 'collab' ? ROOM.collabHz : ROOM.sendHz)) {
       sendT = 0;
       for (let i = 0; i < POSE_KEYS.length; i++) { const v = pose[POSE_KEYS[i]]; _snap.p[i * 3] = Math.round(v.x * 1000); _snap.p[i * 3 + 1] = Math.round(v.y * 1000); _snap.p[i * 3 + 2] = Math.round(v.z * 1000); }
       _snap.g = (limbs.lh.hold && !limbs.lh.anim ? 1 : 0) | (limbs.rh.hold && !limbs.rh.anim ? 2 : 0);

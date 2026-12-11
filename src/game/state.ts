@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 /** Shared, mutable game state. Kept in one place so every system reads the same values. */
 import { V } from '../core/math';
 import { GRIP } from '../config';
@@ -38,6 +39,12 @@ export const team = { on: false, mySlot: 0 };
  * foot moves are sent to them). ready: false while your climber is waiting for a partner (waitMsg says why).
  */
 export const ctrl = { limbs: 'all' as 'all' | 'hands' | 'feet', mirror: false, ready: true, waitMsg: '' };
+/**
+ * Collaborative Hands person: the foot your Feet partner is steering right now (sent ~20x a second), so it follows their
+ * pointer on the climber you run, like your own hands do. Expires if their updates stop.
+ */
+export const remoteAim = { limb: null as LimbId | null, p: new THREE.Vector3(), until: 0 };
+
 /** Collaborative Feet person: where foot moves go (net/room.ts sends them to the Hands person who runs the climber). */
 export const moveListeners: ((id: 'lf' | 'rf', holdId: number) => void)[] = [];
 

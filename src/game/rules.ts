@@ -10,7 +10,7 @@ import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMar
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners } from './state';
+import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners, remoteAim } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
@@ -426,6 +426,9 @@ export function updateClimb(dt: number, t: number) {
   // A limb being moved with the arrow keys: the body leans to follow it (its hold still counts for physics until placed).
   const aim = kbAim.active && kbAim.limb && !limbs[kbAim.limb].anim ? kbAim.limb : null;
   if (aim) c[aim] = kbAim.p;
+  // collaborative: the foot your Feet partner is steering follows their pointer too (and the body leans with it)
+  const raim = !ctrl.mirror && remoteAim.limb && remoteAim.limb !== aim && performance.now() < remoteAim.until && !limbs[remoteAim.limb].anim ? remoteAim.limb : null;
+  if (raim) c[raim] = remoteAim.p;
   body.target.copy(solveBody(c, body.P).P);
   body.P.lerp(body.target, 1 - Math.exp(-dt * 7));
   body.P.z = bodyZ(body.P.x, body.P.y);
@@ -436,8 +439,8 @@ export function updateClimb(dt: number, t: number) {
 
   for (const id of LIMB_IDS) {
     const l = limbs[id];
-    if (id === aim) {
-      l.eff.lerp(kbAim.p, 1 - Math.exp(-dt * KEYAIM.follow));
+    if (id === aim || id === raim) {
+      l.eff.lerp(id === aim ? kbAim.p : remoteAim.p, 1 - Math.exp(-dt * KEYAIM.follow));
       clearOfRock(l.eff, 0.05);
     } else if (l.anim) {
       const e = ease(Math.min(l.anim.t, 1));
