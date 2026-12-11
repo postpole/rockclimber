@@ -27,8 +27,17 @@ export const game = {
   celebrateT: -1,
 };
 
-/** In a room: the team shares one rope (clips, clip wait, falls). mySlot = your lane. Set by net/room.ts. */
+/** In a room (set by net/room.ts): mySlot = your lane. Everyone has their own rope and clips. */
 export const team = { on: false, mySlot: 0 };
+
+/**
+ * Who controls what (collaborative rooms, set by net/room.ts). limbs: which limbs you move ('hands' = Q/E, 'feet' =
+ * A/D). mirror: someone else runs your climber (you're its Feet person: your climber copies your partner's, and your
+ * foot moves are sent to them). ready: false while your climber is waiting for a partner (waitMsg says why).
+ */
+export const ctrl = { limbs: 'all' as 'all' | 'hands' | 'feet', mirror: false, ready: true, waitMsg: '' };
+/** Collaborative Feet person: where foot moves go (net/room.ts sends them to the Hands person who runs the climber). */
+export const moveListeners: ((id: 'lf' | 'rf', holdId: number) => void)[] = [];
 
 /** Whose climb the camera shows: null = yours, else a room player's id (picked in the room's player list). */
 export const view = { watch: null as string | null };

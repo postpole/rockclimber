@@ -167,3 +167,42 @@
   #winRoom .ws{font-size:12.5px;opacity:.85;white-space:nowrap}
   #winRoom .wbar{grid-column:2 / -1;height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
   #winRoom .wbar b{display:block;height:100%;border-radius:3px}
+
+  /* room panel: choosing the mode, and the collaborative climber/role picker */
+  .room .mhead{font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.75;margin:2px 0 10px}
+  .room .modecard{display:grid;grid-template-columns:1fr 44px;gap:0 6px;margin-bottom:10px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
+  .room .mpick{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 12px;border:0;background:transparent;text-align:left;border-radius:14px}
+  .room .mpick:hover{background:rgba(255,154,60,.12)}
+  .room .mi{font-size:26px}
+  .room .mt{display:flex;flex-direction:column;gap:2px}
+  .room .mt b{font-size:17px;color:var(--accent)}
+  .room .mt span{font-size:13px;opacity:.8}
+  .room .mhelp{width:44px;min-height:44px;align-self:center;border:0;background:transparent;font-size:18px;opacity:.8;border-radius:12px}
+  .room .mhelp[aria-expanded="true"]{opacity:1;color:var(--accent)}
+  .room .mmore{grid-column:1 / -1;display:none;padding:0 14px 12px 50px;font-size:13px;line-height:1.45;opacity:.9}
+  .room .modecard.open .mmore{display:block}
+  .room .back{min-height:44px;padding:0 10px;border:0;background:transparent;opacity:.8}
+  .room .modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:13px}
+  .room .spotbtn{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);font-weight:700;font-size:13px}
+  .spots #spotGrid{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+  .spots .srow{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.06)}
+  .spots .sname{display:flex;align-items:center;gap:8px;font-weight:700;min-width:96px}
+  .spots .sname i{width:12px;height:12px;border-radius:50%}
+  .spots .srow button{min-height:48px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);font-size:13px;line-height:1.2}
+  .spots .srow button small{display:block;opacity:.75;font-size:11px}
+  .spots .srow button.me{border-color:#ffe066;background:rgba(255,190,60,.25)}
+  .spots .srow button:disabled{opacity:.45}
+
+  /* phones: full screen hides every panel except the grip bars, each sliding off to its own side */
+  .touch-btn{display:none}
+  @media (hover: none) and (pointer: coarse){ .btns .touch-btn{display:block} }
+  #hud .leftcol,#hud .rightcol,#progress,#limbPad,#hint,#watchBanner{transition:transform .35s ease,opacity .35s ease}
+  body.focus #hud .leftcol{transform:translateX(calc(-100% - 28px));opacity:0}
+  body.focus #hud .rightcol{transform:translateX(calc(100% + 28px));opacity:0}
+  body.focus #progress{transform:translateY(-50%) translateX(calc(100% + 28px));opacity:0}
+  body.focus #limbPad{transform:translateX(calc(100% + 28px));opacity:0}
+  body.focus #hint,body.focus #watchBanner{opacity:0;visibility:hidden}
+  body.focus #btnChalk,body.focus #grips .row2{display:none}
+  body.focus #hud .leftcol *,body.focus #hud .rightcol *,body.focus #limbPad *{pointer-events:none}
+  #btnUnfocus{display:none;position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:44px;height:44px;border-radius:12px;background:var(--panel);border:1px solid rgba(255,255,255,.25);font-size:20px;pointer-events:auto;z-index:3;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  body.focus #btnUnfocus{display:block}

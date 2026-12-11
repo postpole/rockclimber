@@ -10,7 +10,7 @@ import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMar
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim, clipPreview, team, view } from './state';
+import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
@@ -57,7 +57,7 @@ const walkSt = { on: false, x: 0 };
 export function stopWalk() { walkSt.on = false; }
 /** Walk left (dir < 0) or right (dir > 0). Feet step between the flat holds; any hands on holds let go first. */
 export function walk(dir: number, dt: number) {
-  if (game.state !== 'climb') return;
+  if (game.state !== 'climb' || !runsClimber(true)) return;
   const s = standingOn();
   if (!s) { walkSt.on = false; return; }
   if (!walkSt.on) {
@@ -117,21 +117,35 @@ export function findStanceNear(ty: number, cx: number) {
 
 /** Fresh attempt from the ground. */
 export function resetGame() {
-  // in a room the clips belong to the whole team's rope: a new attempt keeps them (and the shared clip wait)
-  const keep = team.on ? game.clipCooldown : 0;
-  if (!team.on) clearClips();
+  clearClips();
   clearChalkMarks();
   resetStats();
-  game.clipCooldown = keep;
   fall.rag = null;
   standOn('ground', undefined, routeStart.x);
   select(null);
-  climber.visible = true;
+  climber.visible = !ctrl.mirror; // a collaborative Feet person sees their partner's climber instead
   cam.yaw = 0; cam.look = 0;
 }
 
 /* ---- selection & placement ---- */
+/** Collaborative rooms: may you move this limb right now? (You may be the Hands or the Feet, or waiting for a partner.) */
+export function mayMove(id: LimbId | null, quiet = false) {
+  if (!id) return true;
+  const why = !ctrl.ready ? ctrl.waitMsg
+    : ctrl.limbs === 'hands' && !limbs[id].hand ? 'Your partner moves the feet'
+    : ctrl.limbs === 'feet' && limbs[id].hand ? 'Your partner moves the hands' : '';
+  if (why && !quiet) toast(why, 'bad');
+  return !why;
+}
+/** Things only the person running the climber does (walking, clips, chalk): not the Feet person of a collaborative climber. */
+export function runsClimber(quiet = false) {
+  if (!ctrl.ready && !quiet) toast(ctrl.waitMsg, 'bad');
+  else if (ctrl.mirror && !quiet) toast('Your partner (on the hands) does that', 'bad');
+  return ctrl.ready && !ctrl.mirror;
+}
+
 export function select(id: LimbId | null) {
+  if (id && !mayMove(id)) return;
   if (id) view.watch = null; // moving a limb: the camera comes back to you
   game.selected = id;
   preview.live = false;
@@ -201,6 +215,11 @@ export function stableWith(ids: LimbId[]) {
 export function tryMove(id: LimbId, h: Hold) {
   const l = limbs[id];
   if (game.state !== 'climb' || l.anim) return;
+  if (ctrl.mirror) { // the Feet person: the Hands person runs the climber, so send them the move
+    if (id === 'lf' || id === 'rf') for (const f of moveListeners) f(id, h.id);
+    select(null);
+    return;
+  }
   const remaining = attached().filter(o => o !== id);
   if (!stableWith(remaining)) {
     const lowest = Math.max(...attached().map(o => limbs[o].hold!.y), 0);
@@ -252,6 +271,7 @@ export function letGo(id: LimbId) {
 /** Start or stop placing a clip (B / the Clip button). */
 export function toggleClipMode(on = !game.clipMode) {
   if (game.state !== 'climb') { game.clipMode = false; return; }
+  if (on && !runsClimber()) return;
   if (on && game.clipCooldown > 0) { toast(`Next clip in ${fmtWait(game.clipCooldown)}`, 'bad'); return; }
   game.clipMode = on;
   if (on) view.watch = null;
@@ -283,26 +303,13 @@ export function myStance(): Stance | null {
   for (const id of LIMB_IDS) { const l = limbs[id], h = l.anim ? l.anim.hold : l.hold; if (h) held[id] = h; }
   return Object.keys(held).length ? { holds: held, P: body.P.clone() } : null;
 }
-/** Called with each clip you place (the room tells your team). */
-export const clipListeners: ((x: number, y: number) => void)[] = [];
-
-/** A teammate placed a clip: it's on your rope too, and the clip wait starts for everyone. */
-export function addTeamClip(x: number, y: number, by: number, who: string, quiet = false) {
-  addClip(x, y, myStance(), by);
-  if (quiet) return; // clips already in the room when you join
-  game.clipCooldown = CLIP.cooldown;
-  if (game.clipMode) { game.clipMode = false; clipPreview.live = false; }
-  toast(`${who} clipped the rope ✓`, 'good');
-}
-
 /** Place a clip at wall coords x/y. Remembers your stance there: a fall caught by this clip puts you back in it. */
 export function placeClip(x: number, y: number, onRock = true) {
   if (game.state !== 'climb') return false;
   if (game.clipCooldown > 0) { toast(`Next clip in ${fmtWait(game.clipCooldown)}`, 'bad'); return false; }
   const ev = evaluateClip(x, y, onRock);
   if (!ev.ok) { toast(ev.why, 'bad'); return false; }
-  addClip(x, y, myStance(), team.on ? team.mySlot : -1);
-  for (const f of clipListeners) f(x, y);
+  addClip(x, y, myStance(), -1);
   game.clipCooldown = CLIP.cooldown;
   game.clipMode = false; clipPreview.live = false;
   game.started = true;
@@ -311,7 +318,7 @@ export function placeClip(x: number, y: number, onRock = true) {
 }
 
 export function chalkUp() {
-  if (game.state !== 'climb' || game.chalk <= 0) return;
+  if (game.state !== 'climb' || game.chalk <= 0 || !runsClimber()) return;
   game.chalk--;
   for (const id of ['lh', 'rh'] as LimbId[]) { limbs[id].grip = Math.min(100, limbs[id].grip + GRIP.chalkBoost); chalkPuff(limbs[id].eff); }
   game.pumpWarned = false;
@@ -377,8 +384,10 @@ export function updateClimb(dt: number, t: number) {
     const l = limbs[id];
     if (l.anim) { l.anim.t += dt / l.anim.dur; if (l.anim.t >= 1) attach(id, l.anim.hold); if (game.state !== 'climb') return; }
   }
-  climbPhysics(dt);
-  if (game.state !== 'climb') return;
+  if (!ctrl.mirror) climbPhysics(dt); // the Feet person's climber copies the Hands person's (no physics of its own)
+  // on the start screen too: the climber is placed and posed there (e.g. moved to your lane when you join a room),
+  // so what you and the others see matches where you really are
+  if (game.state !== 'climb' && game.state !== 'title') return;
 
   const c = currentContacts();
   // A limb being moved with the arrow keys: the body leans to follow it (its hold still counts for physics until placed).

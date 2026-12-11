@@ -124,6 +124,10 @@ outside), and check you see each other on the wall.
 
 ## Updating the server later
 
+> **After the room modes update (competitive / collaborative):** run the update below once. Until then the live room
+> server only knows the old protocol: competitive rooms still work, collaborative rooms don't (nobody gets a Hands /
+> Feet spot).
+
 The **website updates itself** from GitHub (every minute). You only need SSH when `server/` changes (the room server
 or this setup script):
 

@@ -15,7 +15,7 @@ import { buildBolts, buildBelayer, updateRope, bolts } from './world/bolts';
 import { surf, clearOfRock } from './world/terrain';
 import { limbs, body, pose, LIMB_IDS, buildClimbPose, currentContacts, contactPos } from './climber/body';
 import { buildClimberModel, renderPose } from './climber/model';
-import { game, preview, kbAim } from './game/state';
+import { game, preview, kbAim, ctrl } from './game/state';
 import { updateClimb, resetGame, select, tryMove, evaluatePlacement, useRule, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, standOn, findStanceNear, setStance } from './game/rules';
 import { updateFall, startFall } from './game/fall';
 import { updateTopout } from './game/topout';
@@ -99,6 +99,6 @@ frame();
 
 // Debug/test hook (used by automated play-tests). Safe to remove for release.
 (window as any).__game = {
-  camera, renderer, scene, room, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, routeChecks, laneStarts, botMove: bestMove, holds, body, pose, bolts, cam,
+  camera, renderer, scene, room, ctrl, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, routeChecks, laneStarts, botMove: bestMove, holds, body, pose, bolts, cam,
   select, tryMove, evaluatePlacement, useRule, rockHit, placeAt, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
 };

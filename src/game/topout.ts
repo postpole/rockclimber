@@ -1,7 +1,7 @@
 /** Topping out: mantle onto the summit, then celebrate (congratulations card, confetti, camera orbit). */
 import * as THREE from 'three';
 import { V, clamp, lerp, ease } from '../core/math';
-import { SUMMIT } from '../config';
+import { SUMMIT, WIDE } from '../config';
 import { lipFrontZ } from '../world/terrain';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, buildClimbPose } from '../climber/body';
 import { game } from './state';
@@ -16,7 +16,7 @@ export function topOut() {
   game.state = 'topout'; top.t = 0; top.shown = false;
   select(null);
   top.start.copy(body.P);
-  const x = clamp(body.P.x, -1.5, 1.5);
+  const x = clamp(body.P.x, -1.5 - WIDE, 1.5 + WIDE); // (the wide room wall: stay in your lane)
   top.end.set(x, SUMMIT + 0.1 + 0.88, lipFrontZ(x) - 0.9);
   toast('TOP OUT!', 'good');
 }

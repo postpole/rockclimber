@@ -27,6 +27,7 @@
     </div>
     <div class="rightcol">
       <div class="btns">
+        <button id="btnFocus" class="touch-btn" title="Full screen: hide the controls">⛶</button>
         <button id="btnCam" title="Recenter camera (R)">◎</button>
         <button id="btnHelp" title="How to play (H)">?</button>
         <button id="btnRestart" title="Restart climb">↺</button>
@@ -58,6 +59,7 @@
       <button data-l="rf">R FOOT<small>D</small></button>
     </div>
   </div>
+  <button id="btnUnfocus" title="Show the controls" aria-label="Show the controls">⛶</button>
   <div id="toast"></div>
 </div>
 <div id="fade"></div>
@@ -206,23 +208,48 @@
   <div class="card room">
     <button class="x" id="roomClose" aria-label="Close">✕</button>
     <h1 id="roomTitle">👥 Climb together</h1>
-    <p class="lead" id="roomLead">A wider rock with a lane each, roped together: share clips, and if one falls, everyone falls.</p>
+    <p class="lead" id="roomLead">Climb with friends on a wider rock, one lane per climber.</p>
     <div id="roomOff">
       <label class="field"><span>Room name</span><input id="roomNameIn" maxlength="24" placeholder="e.g. Saturday crew" autocomplete="off" enterkeyhint="done"></label>
       <button class="big" id="btnCreateRoom">Create a room</button>
       <div class="or"><span>or join with a code</span></div>
       <div class="joinrow"><input id="roomCodeIn" placeholder="CODE" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go"><button id="btnJoinRoom">Join</button></div>
     </div>
+    <div id="roomModes" style="display:none">
+      <div class="mhead">Choose how to play</div>
+      <div class="modecard" data-mode="competitive">
+        <button class="mpick" data-mode="competitive"><span class="mi">🏁</span><span class="mt"><b>Competitive</b><span>Race to the top, each on your own rope</span></span></button>
+        <button class="mhelp" aria-label="How competitive mode works" aria-expanded="false">ⓘ</button>
+        <div class="mmore">Up to <b>4 climbers</b>, one per lane. Everyone has their own rope and clips, and a fall only affects you. The first to the top wins; the summit card shows everyone's place.</div>
+      </div>
+      <div class="modecard" data-mode="collab">
+        <button class="mpick" data-mode="collab"><span class="mi">🤝</span><span class="mt"><b>Collaborative</b><span>Two people share each climber: hands and feet</span></span></button>
+        <button class="mhelp" aria-label="How collaborative mode works" aria-expanded="false">ⓘ</button>
+        <div class="mmore">Up to <b>8 people</b> sharing up to <b>4 climbers</b>. Each climber needs two people: the <b>Hands</b> (Q / E, clips, chalk) and the <b>Feet</b> (A / D). Pick your climber and role when you join; a climber only moves once both are there. Each climber has its own rope.</div>
+      </div>
+      <button class="back" id="btnModeBack">← Back</button>
+    </div>
     <div id="roomBusy" class="busy">Connecting…</div>
     <div id="roomOn">
       <div class="codebox"><span>ROOM CODE</span><b id="roomCode">-----</b><button id="btnCopyCode">Copy</button></div>
       <div class="linkrow"><input id="roomLink" readonly aria-label="Room link"><button id="btnCopyLink">Copy link</button></div>
       <button id="btnShareRoom" class="share">Share link…</button>
+      <div class="modeline"><span id="roomModeTxt"></span><button id="btnChangeSpot" class="spotbtn">Change climber / role</button></div>
       <div class="plhead"><span>In this room</span><span id="roomCountTxt"></span></div>
       <div class="plist" id="roomPlayers"></div>
       <button id="btnLeaveRoom" class="leave">Leave room</button>
     </div>
     <div id="roomErr" class="err"></div>
+  </div>
+</div>
+
+<div id="spotPanel" class="overlay hidden">
+  <div class="card room spots">
+    <h1>🤝 Pick your spot</h1>
+    <p class="lead">Each climber needs a <b>Hands</b> person (Q / E, clips, chalk) and a <b>Feet</b> person (A / D). Pick a free spot.</p>
+    <div id="spotGrid"></div>
+    <p class="lead" id="spotWait"></p>
+    <button class="big" id="btnSpotDone">Done</button>
   </div>
 </div>
 

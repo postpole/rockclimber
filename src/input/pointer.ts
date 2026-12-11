@@ -179,7 +179,7 @@ export function setupInput() {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
     if (!down) return;
-    if (down.dragging && down.limb) {
+    if (down.dragging && down.limb && game.selected === down.limb) { // (not a limb your partner moves)
       // let go of a dragged limb: it takes what the marker on it shows (it followed the finger as far as it reaches)
       const hit = rockHit(e.clientX, e.clientY);
       if (hit) steerLimbTo(down.limb, hit.point.x, hit.point.y);
@@ -200,6 +200,16 @@ export function setupInput() {
     select(game.selected === id ? null : id);
   });
   $('btnChalk').addEventListener('click', chalkUp);
+  // phones: full screen hides the panels (all but the grip bars); the button in the corner brings them back
+  $('btnFocus').addEventListener('click', () => {
+    document.body.classList.add('focus');
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try { if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.(); } catch { /* not supported (iPhone): panels still hide */ }
+  });
+  $('btnUnfocus').addEventListener('click', () => {
+    document.body.classList.remove('focus');
+    try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch { /* not in full screen */ }
+  });
   $('btnLetGo').addEventListener('click', () => { if (game.selected) letGo(game.selected); });
   $('btnClip').addEventListener('click', () => toggleClipMode());
   $('btnCam').addEventListener('click', recenterCamera);

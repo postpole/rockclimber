@@ -1,60 +1,79 @@
 /**
- * Rooms: climb together, roped up, on a wide rock with one lane per player.
+ * Rooms: climb with friends on a wide rock with one lane per climber.
  *
  * Rooms live on our room server (server/room-server.mjs, on Lightsail; ROOM.server): each player keeps one WebSocket
- * to it, and the server relays everything to the others in the room. The game itself stays static (GitHub Pages).
- * A room stays open while anyone is in it, so nobody's leaving closes it for the rest.
+ * to it, and the server relays everything to the others in the room. A room stays open while anyone is in it.
  *
  * The rock: a room plays on the wide wall (?lanes=ROOM.lanes) with the room's seed + level. Creating a room from the
  * solo wall reloads onto the wide one (?create=1); a player whose wall differs from the room's reloads with the room's.
- * Each player climbs their own lane (slot), starting side by side on the ground.
  *
- * The team is on one rope: a clip anyone places is on everyone's rope (and starts the clip wait for everyone), and when
- * anyone falls everyone still on the wall is pulled off too. Each player is put back where they were when the last
- * clip went in.
+ * Two modes, chosen when the room is created:
+ *   competitive    up to 4 players, one climber each in their own lane, each on their own rope. First to the top wins.
+ *   collaborative  up to 8 people sharing up to 4 climbers (one per lane). Each climber has a Hands person and a Feet
+ *                  person (`room.roles`). The Hands person runs the climber (physics, clips, falls) and sends its stance
+ *                  in their snapshots; the Feet person's climber mirrors that stance (`ctrl.mirror`), and their foot
+ *                  moves go to the Hands person (`to`/`from` messages), who makes them. A climber waits until both are
+ *                  there. Each climber has its own rope; partners share their climber's clips.
  *
- * Each player sends a small snapshot (pose joints in mm, gripping hands, height, mode, falls, time) ROOM.sendHz times
- * a second; other players are drawn with their own ClimberModel (their colour on helmet and shirt) and a name tag.
+ * Each runner sends a small snapshot (pose joints in mm, gripping hands, height, mode, falls, time, and in
+ * collaborative rooms the stance) ROOM.sendHz times a second; other climbers are drawn with their own ClimberModel
+ * (their colour on helmet and shirt) and a name tag.
  */
 import * as THREE from 'three';
 import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT } from '../config';
-import { pose, POSE_KEYS, limbs, type Pose } from '../climber/body';
-import { createClimberModel, harnessPt, type ClimberModel } from '../climber/model';
-import { game, team, view } from '../game/state';
-import { standOn, standingOn, addTeamClip, clipListeners } from '../game/rules';
-import { startFall, fall } from '../game/fall';
-import { bolts } from '../world/bolts';
+import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, type Pose } from '../climber/body';
+import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
+import { game, team, view, ctrl, moveListeners } from '../game/state';
+import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select } from '../game/rules';
+import { bolts, addClip, clearClips } from '../world/bolts';
+import { holds } from '../world/holds';
 import { routeStart, laneStarts } from '../world/route';
 import { scene } from '../render/stage';
 import { toast } from '../ui/hud';
+import { topOut } from '../game/topout';
+import type { LimbId } from '../types';
 
+export type RoomMode = 'competitive' | 'collab';
+export type Role = 'hands' | 'feet';
+export interface Spot { char: number; role: Role }
 export interface PlayerInfo { id: string; slot: number; color: string; height: number; mode: string; falls: number; time: number }
-interface Snap { p: number[]; g: number; h: number; m: string; f: number; tm: number }
+interface Snap { p: number[]; g: number; h: number; m: string; f: number; tm: number; hs?: number[]; bp?: number[]; gr?: number[]; mv?: number }
+/** Direct messages between collaborative partners (through the server's `to`/`from`). */
+type Direct =
+  | { t: 'move'; limb: 'lf' | 'rf'; hold: number }      // Feet → Hands: put this foot on this hold
+  | { t: 'refused'; why: string }                        // Hands → Feet: that foot move didn't work
+  | { t: 'clips'; list: { x: number; y: number }[]; wait: number }; // Hands → Feet: your climber's clips
 type ToServer =
-  | { t: 'create'; name: string; seed: number; level: string }
+  | { t: 'create'; name: string; seed: number; level: string; mode: RoomMode }
   | { t: 'join'; code: string }
   | { t: 'state'; s: Snap }
-  | { t: 'clip'; x: number; y: number }
-  | { t: 'fall' }
+  | { t: 'pick'; char: number; role: Role }
+  | { t: 'to'; id: string; m: Direct }
   | { t: 'leave' };
 type FromServer =
-  | { t: 'welcome'; you: string; slot: number; code: string; roomName: string; seed: number; level: string; lanes: number; players: { id: string; slot: number }[]; clips: { x: number; y: number; by: number }[]; wait: number }
+  | { t: 'welcome'; you: string; slot: number; code: string; roomName: string; seed: number; level: string; lanes: number; mode?: RoomMode; roles?: Record<string, Spot | null>; players: { id: string; slot: number }[] }
   | { t: 'join'; p: { id: string; slot: number } }
   | { t: 'leave'; id: string }
   | { t: 'state'; id: string; s: Snap }
-  | { t: 'clip'; x: number; y: number; by: number }
-  | { t: 'fall'; id: string }
+  | { t: 'roles'; roles: Record<string, Spot | null> }
+  | { t: 'from'; id: string; m: Direct }
+  | { t: 'refused'; why: string }
   | { t: 'error'; why: 'no-room' | 'full' | 'busy' };
 
-interface Remote { info: PlayerInfo; model: ClimberModel; target: number[] | null; cur: Pose; grip: number; label: THREE.Sprite }
+interface Remote { info: PlayerInfo; model: ClimberModel; target: number[] | null; cur: Pose; grip: number; label: THREE.Sprite; snap: Snap | null }
 
 export type RoomStatus = 'off' | 'connecting' | 'in';
 export const room = {
   status: 'off' as RoomStatus,
   code: '',
   name: '',
+  mode: 'competitive' as RoomMode,
+  /** Collaborative: who is the Hands / Feet of which climber (char = lane). */
+  roles: {} as Record<string, Spot | null>,
   myId: '',
   mySlot: 0,
+  /** You created this room (you see its code to share; people joining are asked for their spot). */
+  createdHere: false,
   error: '',
   remotes: new Map<string, Remote>(),
 };
@@ -65,13 +84,39 @@ let ws: WebSocket | null = null;
 let pending: ToServer | null = null;   // sent once the connection opens
 let retries = 0, retryTimer = 0, joinTimer = 0;
 const listeners: (() => void)[] = [];
-/** Call fn whenever the room changes (status, players). */
+/** Call fn whenever the room changes (status, players, roles). */
 export function onRoomChange(fn: () => void) { listeners.push(fn); }
 function changed() { for (const f of listeners) f(); }
 
-/** Players are named by lane: Climber 1, Climber 2, … in their colour. */
-export const playerName = (slot: number) => `Climber ${slot + 1}`;
-export const slotColor = (slot: number) => ROOM.colors[slot % ROOM.colors.length];
+/* ---- names, colours, roles ---- */
+export const climberName = (char: number) => `Climber ${char + 1}`;
+export const charColor = (char: number) => ROOM.colors[char % ROOM.colors.length];
+/** My spot in a collaborative room (null in competitive rooms). */
+export const mySpot = (): Spot | null => (room.mode === 'collab' ? room.roles[room.myId] ?? null : null);
+/** Which climber (lane) a player is: their lane in competitive rooms, their climber in collaborative ones. */
+export function charOf(id: string): number {
+  if (room.mode === 'collab') return (id === room.myId || id === '' ? mySpot()?.char : room.roles[id]?.char) ?? 0;
+  return id === room.myId || id === '' ? room.mySlot : room.remotes.get(id)?.info.slot ?? 0;
+}
+/** The person running climber `char` (its Hands person) in a collaborative room: '' = you, null = nobody yet. */
+function runnerOf(char: number): string | null {
+  for (const [id, s] of Object.entries(room.roles)) if (s && s.char === char && s.role === 'hands') return id === room.myId ? '' : id;
+  return null;
+}
+/** Your collaborative partner (the other half of your climber), or null. */
+function partnerId(): string | null {
+  const me = mySpot();
+  if (!me) return null;
+  for (const [id, s] of Object.entries(room.roles)) if (id !== room.myId && s && s.char === me.char && s.role !== me.role) return id;
+  return null;
+}
+/** Players are named by climber: "Climber 2" (and in collaborative rooms "· Hands" / "· Feet"). */
+export function playerLabel(id: string) {
+  const c = charOf(id);
+  if (room.mode !== 'collab') return climberName(c);
+  const s = id === room.myId || id === '' ? mySpot() : room.roles[id];
+  return `${climberName(c)} · ${s?.role === 'feet' ? 'Feet' : 'Hands'}`;
+}
 
 /* ---- codes and links ---- */
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM.codeLength);
@@ -92,6 +137,7 @@ function setUrl(params: Record<string, string | null>) {
   history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash);
 }
 const NAME_KEY = 'rockclimber.roomName';
+const MODE_KEY = 'rockclimber.roomMode';
 const MSG_KEY = 'rockclimber.afterReload';
 
 /* ---- connection ---- */
@@ -118,19 +164,19 @@ function connect(first: ToServer) {
 }
 
 /* ---- create / join / leave ---- */
-/** Create a room called `name`. From the solo wall this reloads onto the wide room wall first. */
-export function createRoom(name: string) {
+/** Create a room called `name` in `mode`. From the solo wall this reloads onto the wide room wall first. */
+export function createRoom(name: string, mode: RoomMode) {
   if (room.status !== 'off' || !roomsAvailable()) return;
   name = cleanName(name) || 'Climbing team';
   if (LANES !== ROOM.lanes) {
-    try { sessionStorage.setItem(NAME_KEY, name); } catch { /* the room is just unnamed */ }
+    try { sessionStorage.setItem(NAME_KEY, name); sessionStorage.setItem(MODE_KEY, mode); } catch { /* defaults after the reload */ }
     const q = wallParams(ROUTE.seed, ROUTE_LEVEL); q.set('create', '1');
     room.status = 'connecting'; changed();
     location.assign(`${location.pathname}?${q}`);
     return;
   }
-  Object.assign(room, { status: 'connecting', code: '', error: '' }); changed();
-  connect({ t: 'create', name, seed: ROUTE.seed, level: ROUTE_LEVEL });
+  Object.assign(room, { status: 'connecting', code: '', error: '', createdHere: true }); changed();
+  connect({ t: 'create', name, seed: ROUTE.seed, level: ROUTE_LEVEL, mode });
   armTimeout();
 }
 
@@ -139,7 +185,7 @@ export function joinRoom(raw: string) {
   if (!roomsAvailable()) return;
   if (code.length !== ROOM.codeLength) { room.error = `Room codes have ${ROOM.codeLength} letters`; changed(); return; }
   if (room.status === 'in') leaveRoom(false, '', false);
-  Object.assign(room, { status: 'connecting', code, error: '' });
+  Object.assign(room, { status: 'connecting', code, error: '', createdHere: room.createdHere && room.code === code });
   changed();
   connect({ t: 'join', code });
   armTimeout();
@@ -147,6 +193,14 @@ export function joinRoom(raw: string) {
 function armTimeout() {
   clearTimeout(joinTimer);
   joinTimer = window.setTimeout(() => { if (room.status === 'connecting') fail(room.code ? `Couldn't connect to room ${room.code}. Try again?` : "Can't reach the room server. Try again?"); }, 15000);
+}
+
+/** Collaborative: take a free spot (climber `char`'s Hands or Feet). */
+export function pickSpot(char: number, role: Role) {
+  if (room.status !== 'in' || room.mode !== 'collab') return;
+  const me = mySpot();
+  if (me && me.char === char && me.role === role) return;
+  send({ t: 'pick', char, role });
 }
 
 /** Back to the normal-size solo rock (the wide one is only for rooms): reload without the room in the URL. */
@@ -169,8 +223,10 @@ export function leaveRoom(announce = true, msg = '', reload = true) {
   sock?.close();
   for (const id of [...room.remotes.keys()]) removeRemote(id);
   finishedAt.clear();
-  Object.assign(room, { status: 'off', code: '', name: '', myId: '', mySlot: 0 });
+  Object.assign(room, { status: 'off', code: '', name: '', myId: '', mySlot: 0, mode: 'competitive', roles: {} });
   team.on = false;
+  Object.assign(ctrl, { limbs: 'all', mirror: false, ready: true, waitMsg: '' });
+  climber.visible = true;
   const text = msg || (announce ? 'You left the room' : '');
   if (reload && LANES > 1) { backToSoloWall(text); return; }
   setUrl({ room: null, create: null });
@@ -186,12 +242,45 @@ function fail(why: string) {
   toast(why, 'bad');
 }
 
-/** You're in: climb in your own lane (move there if you haven't started), on the team rope. */
-function joinTeam(slot: number) {
-  team.on = true; team.mySlot = slot; room.mySlot = slot;
-  routeStart.x = laneStarts[slot] ?? routeStart.x;
+/** Go to your climber's lane: on the ground there if you haven't started (or always, after switching climber/role). */
+function goToLane(lane: number, fresh: boolean) {
+  team.on = true; team.mySlot = lane;
+  routeStart.x = laneStarts[lane] ?? routeStart.x;
+  if (fresh) { resetGame(); return; }
   const s = standingOn();
   if (game.moves === 0 && (!s || s.type === 'ground') && (game.state === 'title' || game.state === 'climb')) standOn('ground', undefined, routeStart.x);
+}
+
+/**
+ * Work out what you control from the room's mode and roles: your lane, Hands/Feet, whether your partner is here, and
+ * whether your climber is a mirror of your partner's. Called on joining and whenever the roles change.
+ */
+let lastSpotKey = '';
+function applyRoles(first: boolean) {
+  const prevLane = team.mySlot;
+  if (room.mode === 'competitive') {
+    Object.assign(ctrl, { limbs: 'all', mirror: false, ready: true, waitMsg: '' });
+    goToLane(room.mySlot, false);
+  } else {
+    const me = mySpot(), partner = partnerId();
+    const role: Role = me?.role ?? 'hands', char = me?.char ?? 0;
+    const name = climberName(char);
+    Object.assign(ctrl, {
+      limbs: role, mirror: role === 'feet', ready: !!partner,
+      waitMsg: partner ? '' : `Waiting for someone to take the ${role === 'hands' ? 'feet' : 'hands'} of ${name}`,
+    });
+    const key = `${char}${role}`;
+    const switched = !first && key !== lastSpotKey;
+    lastSpotKey = key;
+    goToLane(char, switched || (first && false) || (!first && prevLane !== char));
+    climber.visible = !ctrl.mirror; // the Feet person sees their partner's climber (the one the Hands person runs)
+    if (ctrl.mirror) { clearClips(); game.clipCooldown = 0; mirrorSeen = false; }
+    if (role === 'hands') sentClips = -1; // (re)send your climber's clips to a new partner
+    if (game.selected && !ctrl.ready) select(null);
+    if (switched) toast(`You're the ${role === 'hands' ? 'Hands' : 'Feet'} of ${name}`, 'good');
+  }
+  for (const r of room.remotes.values()) restyleRemote(r);
+  changed();
 }
 
 /* ---- messages from the server ---- */
@@ -205,35 +294,53 @@ function onMessage(m: FromServer) {
     }
     const rejoin = room.status === 'connecting' && room.myId !== '';
     for (const id of [...room.remotes.keys()]) removeRemote(id);
-    Object.assign(room, { status: 'in', code: m.code, myId: m.you, name: cleanName(m.roomName) });
-    joinTeam(m.slot);
+    Object.assign(room, { status: 'in', code: m.code, myId: m.you, mySlot: m.slot, name: cleanName(m.roomName), mode: m.mode === 'collab' ? 'collab' : 'competitive', roles: m.roles ?? {} });
     for (const p of m.players) addRemote(remoteInfo(p));
-    for (const c of m.clips) if (!bolts.some(b => Math.abs(b.x - c.x) < 1e-3 && Math.abs(b.y - c.y) < 1e-3)) addTeamClip(c.x, c.y, c.by, playerName(c.by), true);
-    game.clipCooldown = m.wait;
+    lastSpotKey = '';
+    applyRoles(true);
     setUrl({ room: m.code, create: null });
     changed();
-    toast(rejoin ? 'Reconnected ✓' : `You're in ${room.name ? '“' + room.name + '”' : 'room ' + m.code} as ${playerName(m.slot)}`, 'good');
-  } else if (m.t === 'join') { addRemote(remoteInfo(m.p)); toast(`${playerName(m.p.slot)} joined the room`, 'good'); }
-  else if (m.t === 'leave') { const r = room.remotes.get(m.id); if (r) toast(`${playerName(r.info.slot)} left the room`); removeRemote(m.id); }
+    const who = room.mode === 'collab' ? `the ${mySpot()?.role === 'feet' ? 'Feet' : 'Hands'} of ${climberName(charOf(''))}` : climberName(room.mySlot);
+    toast(rejoin ? 'Reconnected ✓' : `You're in ${room.name ? '“' + room.name + '”' : 'room ' + m.code} as ${who}`, 'good');
+    if (!rejoin) for (const f of joinedListeners) f();
+  } else if (m.t === 'join') { addRemote(remoteInfo(m.p)); toast(`Someone joined the room`, 'good'); }
+  else if (m.t === 'leave') { const r = room.remotes.get(m.id); if (r) toast(`${playerLabel(m.id)} left the room`); removeRemote(m.id); delete room.roles[m.id]; applyRoles(false); }
   else if (m.t === 'state') updateRemote(m.id, m.s);
-  else if (m.t === 'clip') addTeamClip(m.x, m.y, m.by, playerName(m.by));
-  else if (m.t === 'fall') pulledOff(m.id);
-  else if (m.t === 'error') fail(m.why === 'no-room' ? `No open room called ${room.code}` : m.why === 'full' ? `Room ${room.code} is full (${ROOM.maxPlayers} climbers)` : 'The room server is busy. Try again soon.');
+  else if (m.t === 'roles') { room.roles = m.roles; applyRoles(false); }
+  else if (m.t === 'refused') toast('That spot was just taken', 'bad');
+  else if (m.t === 'from') onDirect(m.id, m.m);
+  else if (m.t === 'error') fail(m.why === 'no-room' ? `No open room called ${room.code}` : m.why === 'full' ? `Room ${room.code} is full` : 'The room server is busy. Try again soon.');
 }
-const remoteInfo = (p: { id: string; slot: number }): PlayerInfo => ({ id: p.id, slot: p.slot, color: slotColor(p.slot), height: 0, mode: 'title', falls: 0, time: 0 });
+const remoteInfo = (p: { id: string; slot: number }): PlayerInfo => ({ id: p.id, slot: p.slot, color: '', height: 0, mode: 'title', falls: 0, time: 0 });
+/** Called once you've joined a room (the panel uses it to ask a collaborative player for their spot). */
+export const joinedListeners: (() => void)[] = [];
 
-/** A teammate fell: the rope pulls you off too, unless you're standing on the ground or a ledge (or done). */
-function pulledOff(id: string) {
-  const r = room.remotes.get(id), who = r ? playerName(r.info.slot) : 'A teammate';
-  if (game.state !== 'climb' || standingOn()) { toast(`${who} fell! The rope caught them`, 'bad'); return; }
-  startFall(`${who} fell and the rope pulled you off!`, true);
+/** Messages from your collaborative partner. */
+function onDirect(from: string, m: Direct) {
+  if (from !== partnerId()) return;
+  if (m.t === 'move' && !ctrl.mirror) {
+    // your Feet partner moved a foot: make the move on the climber you run (it's checked here, like your own moves)
+    const h = holds[m.hold];
+    if (!h || (m.limb !== 'lf' && m.limb !== 'rf')) return;
+    if (game.state !== 'climb' || limbs[m.limb].anim) return;
+    const ev = evaluatePlacement(m.limb, { point: h.pos.clone(), hold: h });
+    if (!ev.ok) { send({ t: 'to', id: from, m: { t: 'refused', why: ev.why || "Can't go there" } }); return; }
+    tryMove(m.limb, h);
+  } else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
+  else if (m.t === 'clips' && ctrl.mirror) {
+    clearClips();
+    for (const c of m.list) addClip(c.x, c.y, null, -1);
+    game.clipCooldown = m.wait;
+  }
 }
 
 /* ---- other players ---- */
 const myHeight = () => Math.max(0, pose.pelvis.y - 0.88);
+function colorFor(id: string) { return charColor(charOf(id)); }
 
 function addRemote(info: PlayerInfo) {
   if (room.remotes.has(info.id)) return;
+  info.color = colorFor(info.id);
   const model = createClimberModel(info.color);
   model.group.visible = false; // until the first pose arrives
   const cur = {} as Pose;
@@ -241,10 +348,22 @@ function addRemote(info: PlayerInfo) {
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
   label.renderOrder = 30; label.visible = false;
   scene.add(label);
-  const r: Remote = { info: { ...info }, model, target: null, cur, grip: 0, label };
+  const r: Remote = { info: { ...info }, model, target: null, cur, grip: 0, label, snap: null };
   room.remotes.set(info.id, r);
   drawLabel(r);
   changed();
+}
+/** A player's climber/role changed: new colour and name tag. */
+function restyleRemote(r: Remote) {
+  const color = colorFor(r.info.id);
+  if (color !== r.info.color) {
+    const vis = r.model.group.visible;
+    r.model.dispose();
+    r.model = createClimberModel(color);
+    r.model.group.visible = vis;
+    r.info.color = color;
+  }
+  drawLabel(r);
 }
 function removeRemote(id: string) {
   const r = room.remotes.get(id);
@@ -258,42 +377,91 @@ function removeRemote(id: string) {
 /** When each climber first reached the top, on this device's clock ('' = you): the order gives the places. */
 const finishedAt = new Map<string, number>();
 
-export interface Standing { id: string; slot: number; you: boolean; topped: boolean; place: number; pct: number; ledges: number }
+export interface Standing { id: string; char: number; you: boolean; topped: boolean; place: number; pct: number; ledges: number }
 /**
- * Everyone in the room for the summit card: climbers who reached the top first (in the order they got there), then the
- * rest by height, with how far up they are (% of the climb) and how many ledges they've passed.
+ * Every climber in the room for the summit card: those who reached the top first (in the order they got there), then
+ * the rest by height, with how far up they are (% of the climb) and how many ledges they've passed. In collaborative
+ * rooms one row per climber (its Hands and Feet together).
  */
 export function standings(): Standing[] {
   const rows: Standing[] = [];
-  const add = (id: string, slot: number, h: number, you: boolean) => {
+  const add = (id: string, char: number, h: number, you: boolean) => {
     const y = h + 0.88;
-    rows.push({ id, slot, you, topped: finishedAt.has(id), place: 0, pct: Math.max(0, Math.min(99, Math.round((h / (SUMMIT - 0.9)) * 100))), ledges: LEDGES.filter(L => y > L + 0.3).length });
+    rows.push({ id, char, you, topped: finishedAt.has(id), place: 0, pct: Math.max(0, Math.min(99, Math.round((h / (SUMMIT - 0.9)) * 100))), ledges: LEDGES.filter(L => y > L + 0.3).length });
   };
-  add('', room.mySlot, myHeight(), true);
-  for (const r of room.remotes.values()) add(r.info.id, r.info.slot, r.info.height, false);
+  if (room.mode === 'collab') {
+    const mine = charOf('');
+    for (let c = 0; c < ROOM.lanes; c++) {
+      const run = runnerOf(c);
+      if (run === null) { if (c === mine) add('', c, myHeight(), true); continue; }
+      const r = run === '' ? null : room.remotes.get(run);
+      // the id the finish is kept under: the runner's ('' when that's you; your partner's runner when you're the Feet)
+      const fid = run === '' ? '' : c === mine ? '' : run;
+      add(fid, c, r ? r.info.height : myHeight(), c === mine);
+    }
+  } else {
+    add('', room.mySlot, myHeight(), true);
+    for (const r of room.remotes.values()) add(r.info.id, r.info.slot, r.info.height, false);
+  }
   rows.sort((a, b) => (a.topped !== b.topped ? (a.topped ? -1 : 1) : a.topped ? finishedAt.get(a.id)! - finishedAt.get(b.id)! : b.pct - a.pct));
   rows.forEach((r, i) => { if (r.topped) r.place = i + 1; });
   return rows;
 }
+/** The room's people for the climbers list: you first, then the others, each with their climber and height. */
+export function roster() {
+  const out: { id: string; char: number; label: string; you: boolean; h: number; mode: string }[] = [];
+  const heightOf = (id: string) => {
+    if (room.mode !== 'collab') return id === '' ? myHeight() : room.remotes.get(id)?.info.height ?? 0;
+    const run = runnerOf(charOf(id));
+    return run === '' || (run === null && id === '') ? myHeight() : run ? room.remotes.get(run)?.info.height ?? 0 : 0;
+  };
+  out.push({ id: '', char: charOf(''), label: room.mode === 'collab' ? `You · ${mySpot()?.role === 'feet' ? 'Feet' : 'Hands'}` : 'You', you: true, h: heightOf(''), mode: game.state });
+  for (const r of room.remotes.values()) out.push({ id: r.info.id, char: charOf(r.info.id), label: playerLabel(r.info.id), you: false, h: heightOf(r.info.id), mode: r.info.mode });
+  return out.sort((a, b) => a.char - b.char || (a.you ? -1 : 1));
+}
 
 let listDirty = false;
+let mirrorSeen = false;
 function updateRemote(id: string, s: Snap) {
   const r = room.remotes.get(id);
   if (!r || !Array.isArray(s.p) || s.p.length !== POSE_KEYS.length * 3) return;
   const first = !r.target;
-  r.target = s.p; r.grip = s.g;
+  r.target = s.p; r.grip = s.g; r.snap = s;
   if (first) { POSE_KEYS.forEach((k, i) => r.cur[k].set(s.p[i * 3] / 1000, s.p[i * 3 + 1] / 1000, s.p[i * 3 + 2] / 1000)); r.model.group.visible = r.label.visible = true; }
   if (s.m === 'topout' && r.info.mode !== 'topout') {
-    if (!finishedAt.has(id)) finishedAt.set(id, performance.now());
-    toast(`${playerName(r.info.slot)} reached the top! 🎉`, 'good');
+    const mineRunner = ctrl.mirror && id === partnerId();
+    if (mineRunner) { if (!finishedAt.has('')) finishedAt.set('', performance.now()); }
+    else if (!finishedAt.has(id)) finishedAt.set(id, performance.now());
+    if (mineRunner) partnerToppedOut(s); else toast(`${playerLabel(id).split(' · ')[0]} reached the top! 🎉`, 'good');
   }
   Object.assign(r.info, { height: s.h, mode: s.m, falls: s.f, time: s.tm });
+  if (ctrl.mirror && id === partnerId()) mirrorStance(s);
   listDirty = true;
+}
+
+/** Feet person: copy the stance of the climber your partner runs (so your reach and markers match it). */
+function mirrorStance(s: Snap) {
+  if (!s.hs || !s.bp) return;
+  for (let i = 0; i < 4; i++) {
+    const id = LIMB_IDS[i] as LimbId, l = limbs[id], h = s.hs[i] >= 0 ? holds[s.hs[i]] ?? null : null;
+    if (l.hold !== h) { l.hold = h; l.holdPos = h ? contactPos(h, id) : null; }
+  }
+  if (s.gr) { limbs.lh.grip = s.gr[0]; limbs.rh.grip = s.gr[1]; }
+  if (typeof s.mv === 'number') game.moves = s.mv;
+  game.time = s.tm; game.falls = s.f;
+  if (game.state === 'title' && s.m !== 'title') game.state = 'climb';
+  if (s.m === 'climb' && game.state === 'topout') { game.state = 'climb'; game.celebrateT = -1; } // they're climbing again
+  mirrorSeen = true;
+}
+/** Feet person: your climber reached the top (your partner was on the hands). */
+function partnerToppedOut(s: Snap) {
+  game.time = s.tm; game.falls = s.f; if (typeof s.mv === 'number') game.moves = s.mv;
+  topOut(); // the summit card (with the room standings) follows
 }
 
 /** A name tag: the player's colour as a pill with their name. */
 function drawLabel(r: Remote) {
-  const text = playerName(r.info.slot);
+  const text = playerLabel(r.info.id).split(' · ')[0];
   const cv = document.createElement('canvas'), ctx = cv.getContext('2d')!;
   const font = '700 30px "Trebuchet MS", system-ui, sans-serif';
   ctx.font = font;
@@ -309,49 +477,53 @@ function drawLabel(r: Remote) {
   r.label.scale.set(0.32 * (w / h), 0.32, 1);
 }
 
-/** The climber you're watching (from the player list): their hips, for the camera. null = watching yourself. */
+/** The climber you're watching (from the player list), else the one you're the Feet of: their hips, for the camera. */
 export function watchedPelvis(): THREE.Vector3 | null {
-  if (!view.watch) return null;
-  const r = room.remotes.get(view.watch);
-  if (!r || !r.target) { view.watch = null; return null; }
+  const id = view.watch ?? (ctrl.mirror ? partnerId() : null);
+  if (!id) return null;
+  const r = room.remotes.get(id);
+  if (!r || !r.target) { if (view.watch) view.watch = null; return null; }
   return r.cur.pelvis;
 }
-/** Watch a room player (null = yourself). */
-export function watch(id: string | null) { view.watch = id && room.remotes.has(id) ? id : null; }
+/** Watch a room player (null = yourself). A collaborative Feet person is watched through their climber's runner. */
+export function watch(id: string | null) {
+  if (id && room.mode === 'collab' && room.roles[id]?.role === 'feet') { const run = runnerOf(charOf(id)); id = run === '' ? null : run; }
+  if (id && room.mode === 'collab' && ctrl.mirror && id === partnerId()) id = null; // that's your own climber
+  view.watch = id && room.remotes.has(id) ? id : null;
+}
 
-/* ---- the team rope ---- */
-const _team: THREE.Vector3[] = [];
-const _bySlot: (THREE.Vector3 | null)[] = [];
-/**
- * What the rope connects (for updateRope): the harness the rope runs to from the last clip (whoever clipped last), and
- * in a room every climber's harness in lane order (the team rope).
- */
+/** What your rope connects to: your climber's harness (as the Feet person, the one your partner runs). */
 export function ropeTargets(): { leader: THREE.Vector3; team?: THREE.Vector3[] } {
-  if (!team.on || !room.remotes.size) return { leader: harnessPt };
-  _bySlot.length = 0;
-  _bySlot[room.mySlot] = harnessPt;
-  for (const r of room.remotes.values()) if (r.model.group.visible) _bySlot[r.info.slot] = r.model.harnessPt;
-  _team.length = 0;
-  for (const h of _bySlot) if (h) _team.push(h);
-  const last = bolts.length ? bolts[bolts.length - 1].by : room.mySlot;
-  return { leader: _bySlot[last] ?? harnessPt, team: _team };
+  if (ctrl.mirror) { const p = partnerId(), r = p ? room.remotes.get(p) : null; if (r && r.target) return { leader: r.model.harnessPt }; }
+  return { leader: harnessPt };
 }
 
 /* ---- per frame ---- */
-let sendT = 0, listT = 0, lastState = '';
+let sendT = 0, listT = 0, lastState = '', sentClips = -1;
 const _snap: Snap = { p: new Array(POSE_KEYS.length * 3).fill(0), g: 0, h: 0, m: '', f: 0, tm: 0 };
+const _hs = [-1, -1, -1, -1], _bp = [0, 0, 0], _gr = [100, 100];
 export function updateRoom(dt: number) {
   if (room.status === 'in') {
     // you reached the top: your place among the room's finishers
     if (game.state === 'topout' && lastState !== 'topout' && !finishedAt.has('')) finishedAt.set('', performance.now());
-    // you fell (not pulled by someone else): the rope pulls your team off
-    if (game.state === 'falling' && lastState !== 'falling' && !fall.pulled) send({ t: 'fall' });
+    const runner = !ctrl.mirror; // the Feet person sends nothing: their climber is their partner's
+    // collaborative Hands person: keep your partner's copy of your clips up to date
+    if (runner && room.mode === 'collab') {
+      const p = partnerId();
+      if (p && sentClips !== bolts.length) { sentClips = bolts.length; send({ t: 'to', id: p, m: { t: 'clips', list: bolts.map(b => ({ x: b.x, y: b.y })), wait: game.clipCooldown } }); }
+    }
     sendT += dt;
-    if (sendT >= 1 / ROOM.sendHz) {
+    if (runner && sendT >= 1 / ROOM.sendHz) {
       sendT = 0;
       for (let i = 0; i < POSE_KEYS.length; i++) { const v = pose[POSE_KEYS[i]]; _snap.p[i * 3] = Math.round(v.x * 1000); _snap.p[i * 3 + 1] = Math.round(v.y * 1000); _snap.p[i * 3 + 2] = Math.round(v.z * 1000); }
       _snap.g = (limbs.lh.hold && !limbs.lh.anim ? 1 : 0) | (limbs.rh.hold && !limbs.rh.anim ? 2 : 0);
       _snap.h = Math.round(myHeight() * 10) / 10; _snap.m = game.state; _snap.f = game.falls; _snap.tm = Math.round(game.time);
+      if (room.mode === 'collab') {
+        for (let i = 0; i < 4; i++) { const l = limbs[LIMB_IDS[i]], h = l.anim ? l.anim.hold : l.hold; _hs[i] = h ? h.id : -1; }
+        _bp[0] = Math.round(pose.pelvis.x * 1000); _bp[1] = Math.round(pose.pelvis.y * 1000); _bp[2] = Math.round(pose.pelvis.z * 1000);
+        _gr[0] = Math.round(limbs.lh.grip); _gr[1] = Math.round(limbs.rh.grip);
+        _snap.hs = _hs; _snap.bp = _bp; _snap.gr = _gr; _snap.mv = game.moves;
+      } else { delete _snap.hs; delete _snap.bp; delete _snap.gr; delete _snap.mv; }
       send({ t: 'state', s: _snap });
     }
   }
@@ -364,6 +536,8 @@ export function updateRoom(dt: number) {
     for (let i = 0; i < POSE_KEYS.length; i++) r.cur[POSE_KEYS[i]].lerp(_v.set(p[i * 3] / 1000, p[i * 3 + 1] / 1000, p[i * 3 + 2] / 1000), k);
     r.model.render(r.cur, null, r.info.mode === 'falling', (r.grip & 1) > 0, (r.grip & 2) > 0);
     r.label.position.copy(r.cur.head).y += 0.36;
+    // your own climber (you're its Feet) doesn't need a name tag
+    r.label.visible = !(ctrl.mirror && r.info.id === partnerId());
   }
   listT += dt;
   if (listDirty && listT > 0.5) { listT = 0; listDirty = false; changed(); } // refresh the player list (heights) twice a second
@@ -375,12 +549,16 @@ export function initRoom() {
   const q = new URLSearchParams(location.search);
   if (roomsAvailable() && LANES === ROOM.lanes) {
     if (q.has('create')) {
-      let name = '';
-      try { name = sessionStorage.getItem(NAME_KEY) || ''; sessionStorage.removeItem(NAME_KEY); } catch { /* unnamed */ }
-      createRoom(name || 'Climbing team');
+      let name = '', mode: RoomMode = 'competitive';
+      try {
+        name = sessionStorage.getItem(NAME_KEY) || ''; sessionStorage.removeItem(NAME_KEY);
+        if (sessionStorage.getItem(MODE_KEY) === 'collab') mode = 'collab'; sessionStorage.removeItem(MODE_KEY);
+      } catch { /* defaults */ }
+      createRoom(name || 'Climbing team', mode);
     } else if (q.get('room')) joinRoom(q.get('room')!);
   } else if (q.get('room') && roomsAvailable()) joinRoom(q.get('room')!);
-  clipListeners.push((x, y) => send({ t: 'clip', x, y }));
+  // collaborative Feet person: foot moves go to the Hands person, who runs the climber
+  moveListeners.push((limb, hold) => { const p = partnerId(); if (p) send({ t: 'to', id: p, m: { t: 'move', limb, hold } }); else toast(ctrl.waitMsg, 'bad'); });
   addEventListener('pagehide', () => { if (room.status !== 'off') leaveRoom(false, '', false); });
   // a message from just before the reload back to the solo rock
   let msg = '';
