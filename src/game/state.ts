@@ -62,6 +62,14 @@ export const partnerMarker = { live: false, ok: false, point: new THREE.Vector3(
 export const myVerdict = { limb: null as LimbId | null, ok: false, why: '', at: 0 };
 export const clipShared = { live: false, ok: false, point: new THREE.Vector3() };
 export const moveOrigin = { partner: false };
+/** Collaborative rooms: restarting the shared climber needs the partner's OK; returns true if it asked instead. */
+/**
+ * Collaborative: walking along the ground or a ledge belongs to the Feet person. `walkCmd.d` is the direction their
+ * ← → ask for (-1, 0, 1), sent to the Hands device, which walks the climber (`remoteWalk`, expires if updates stop).
+ */
+export const walkCmd = { d: 0 };
+export const remoteWalk = { d: 0, until: 0 };
+export const restartGate = { ask: null as null | (() => boolean) };
 export const teamMsg = { send: null as null | ((text: string, kind: '' | 'good' | 'bad') => void) };
 
 /** Collaborative Feet person: where foot moves go (net/room.ts sends them to the Hands person who runs the climber). */

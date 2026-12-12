@@ -20,7 +20,7 @@ import { SUMMIT, KEYAIM, CL } from '../config';
 import { camera } from '../render/stage';
 import { surf, clearOfRock } from '../world/terrain';
 import { limbs, body, BF, rootOf, solveBody, currentContacts } from '../climber/body';
-import { game, kbAim, preview, clipPreview, ctrl, myVerdict, moveListeners, sharedView } from '../game/state';
+import { game, kbAim, preview, clipPreview, ctrl, myVerdict, moveListeners, sharedView, walkCmd } from '../game/state';
 import { evaluatePlacement, standingOn, walk, stopWalk, evaluateClip, placeClip, select } from '../game/rules';
 import { cam } from './camera';
 import { rockHit, wallHit, showPreview, placeAt } from './pointer';
@@ -180,13 +180,18 @@ export function updateKeyboardAim(dt: number) {
   const moving = dx !== 0 || dy !== 0;
   const id = game.selected;
 
+  walkCmd.d = 0; // set again below while the Feet person of a collaborative climber walks
   if (game.state === 'climb' && game.clipMode) { stopWalk(); updateClipAim(dt, dx, dy, moving); return; }
 
   if (game.state !== 'climb' || !id || limbs[id].anim) {
     kbAim.active = false; kbAim.limb = null;
     // No limb selected. Standing on the ground or a ledge: ← → walk. Otherwise arrows look around (same limits as dragging).
-    const walking = game.state === 'climb' && !id && dx !== 0 && !!standingOn();
-    if (walking) walk(dx, dt); else stopWalk();
+    // (collaborative: the Feet person walks the climber, through the Hands device that runs it; the Hands person's
+    // ← → look around instead)
+    const canWalk = game.state === 'climb' && !id && dx !== 0 && !!standingOn();
+    if (ctrl.mirror) walkCmd.d = canWalk ? Math.sign(dx) : 0;
+    else if (ctrl.limbs !== 'hands') { if (canWalk) walk(dx, dt); else stopWalk(); }
+    const walking = canWalk && ctrl.limbs !== 'hands';
     if (moving && game.state !== 'title') {
       const sp = held.fine ? 0.35 : 1;
       if (!walking) cam.yaw = clamp(cam.yaw - dx * KEYAIM.lookSpeed * sp * dt, -1.1, 1.1);

@@ -24,13 +24,13 @@ import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT, CL } from '../config';
 import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, ik, type Pose } from '../climber/body';
 import { clearOfRock } from '../world/terrain';
 import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
-import { game, team, view, ctrl, moveListeners, kbAim, remoteAim, preview, clipPreview, partnerSel, partnerMarker, myVerdict, clipShared, moveOrigin, teamMsg, sharedView } from '../game/state';
-import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove } from '../game/rules';
+import { game, team, view, ctrl, moveListeners, kbAim, remoteAim, preview, clipPreview, partnerSel, partnerMarker, myVerdict, clipShared, moveOrigin, teamMsg, sharedView, restartGate, walkCmd, remoteWalk } from '../game/state';
+import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove, walk, stopWalk } from '../game/rules';
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { holds } from '../world/holds';
 import { routeStart, laneStarts } from '../world/route';
 import { scene } from '../render/stage';
-import { wallHit } from '../input/pointer';
+import { wallHit, startClimb } from '../input/pointer';
 import { surfNormal } from '../world/terrain';
 import { toast } from '../ui/hud';
 import { topOut } from '../game/topout';
@@ -51,9 +51,12 @@ type Direct =
   // steering, and the clip marker while placing a clip
   | { t: 'ov'; sel: LimbId | null; m: number[] | null; v: { limb: LimbId; ok: boolean; why: string } | null; cp: number[] | null }
   | { t: 'clips'; list: { x: number; y: number }[]; wait: number } // Hands → Feet: your climber's clips
-  | { t: 'aim'; sel: 'lf' | 'rf' | null; limb: 'lf' | 'rf' | null; p?: number[] } // Feet → Hands: my selected foot, and the one I'm steering (its point, mm)
+  | { t: 'aim'; sel: 'lf' | 'rf' | null; limb: 'lf' | 'rf' | null; p?: number[]; w?: number } // Feet → Hands: my selected foot, the one I'm steering (its point, mm), and walking (-1/1)
   | { t: 'swapAsk' }                                     // either partner: shall we trade Hands and Feet?
-  | { t: 'swapNo' };                                     // the answer was no
+  | { t: 'swapNo' }                                      // the answer was no
+  | { t: 'restartAsk' }                                  // either partner: restart our climber from the ground?
+  | { t: 'restartYes' }                                  // agreed: both restart now
+  | { t: 'restartNo' };                                  // the answer was no
 type ToServer =
   | { t: 'create'; name: string; seed: number; level: string; mode: RoomMode }
   | { t: 'join'; code: string }
@@ -244,6 +247,43 @@ export function answerSwap(from: string, yes: boolean) {
 /** Called with the id of a partner who asks to swap limbs (the panel asks you). */
 export const swapAskListeners: ((from: string) => void)[] = [];
 
+/**
+ * Collaborative: restarting the climb (↺, or Climb again on the summit card) restarts the shared climber, so your
+ * partner has to agree. Asking sends them a prompt; nothing happens until they say yes (or press ↺ themselves). The
+ * request lapses after RESTART_WAIT ms. With no partner yet it restarts straight away. Returns true if it asked.
+ */
+const RESTART_WAIT = 20000;
+let restartAskedAt = 0;            // when I asked my partner
+let restartFrom = '', restartFromAt = 0; // a partner's request waiting for my answer
+function requestRestart(): boolean {
+  if (room.status !== 'in' || room.mode !== 'collab') return false;
+  const p = partnerId();
+  if (!p) return false;
+  const now = performance.now();
+  if (restartFrom === p && now - restartFromAt < RESTART_WAIT) { answerRestart(true); return true; } // they asked too: agreed
+  if (restartAskedAt && now - restartAskedAt < RESTART_WAIT) { toast('Waiting for your partner to agree…'); return true; }
+  restartAskedAt = now;
+  setTimeout(() => { if (restartAskedAt === now) { restartAskedAt = 0; toast('No answer from your partner: the climb carries on'); } }, RESTART_WAIT);
+  send({ t: 'to', id: p, m: { t: 'restartAsk' } });
+  toast('Asked your partner to restart the climb…');
+  return true;
+}
+restartGate.ask = requestRestart;
+function doRestart() {
+  restartAskedAt = 0; restartFrom = '';
+  for (const f of restartAskListeners) f(null); // close the prompt if it's open
+  startClimb(); toast('New attempt: back to the ground', 'good');
+}
+/** Answer your partner's restart request. */
+export function answerRestart(yes: boolean) {
+  const from = restartFrom;
+  if (!from || performance.now() - restartFromAt > RESTART_WAIT) { restartFrom = ''; return; }
+  send({ t: 'to', id: from, m: { t: yes ? 'restartYes' : 'restartNo' } });
+  if (yes) doRestart(); else restartFrom = '';
+}
+/** Called when your partner asks to restart (with their id; the panel asks you), or with null to close the prompt. */
+export const restartAskListeners: ((from: string | null) => void)[] = [];
+
 /** How many climbers the people in the room need: two people each, at least one (plus any climber someone is on). */
 export function climbersNeeded() {
   const people = room.remotes.size + 1;
@@ -400,6 +440,7 @@ function onDirect(from: string, m: Direct) {
   } else if (m.t === 'aim' && !ctrl.mirror) {
     // your Feet partner's selection and the foot they're steering (it follows their pointer on your climber; expires)
     partnerSel.limb = m.sel;
+    remoteWalk.d = m.w === 1 || m.w === -1 ? m.w : 0; remoteWalk.until = performance.now() + 300;
     if (m.limb && Array.isArray(m.p) && m.p.length === 3) {
       const fresh = remoteAim.limb !== m.limb || performance.now() > remoteAim.until; // a new steer starts where it is
       remoteAim.limb = m.limb; remoteAim.target.set(m.p[0] / 1000, m.p[1] / 1000, m.p[2] / 1000); remoteAim.until = performance.now() + 400;
@@ -418,6 +459,13 @@ function onDirect(from: string, m: Direct) {
   else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
   else if (m.t === 'swapAsk') for (const f of swapAskListeners) f(from);
   else if (m.t === 'swapNo') toast('Your partner kept their limbs', 'bad');
+  else if (m.t === 'restartAsk' && from === partnerId()) {
+    const now = performance.now();
+    restartFrom = from; restartFromAt = now;
+    if (restartAskedAt && now - restartAskedAt < RESTART_WAIT) answerRestart(true); // we both asked: agreed
+    else for (const f of restartAskListeners) f(from);
+  } else if (m.t === 'restartYes' && from === partnerId()) { if (restartAskedAt && performance.now() - restartAskedAt < RESTART_WAIT + 3000) doRestart(); }
+  else if (m.t === 'restartNo') { restartAskedAt = 0; toast('Your partner wants to keep climbing', 'bad'); }
   else if (m.t === 'clips' && ctrl.mirror) {
     clearClips();
     for (const c of m.list) addClip(c.x, c.y, null, -1);
@@ -590,7 +638,7 @@ export function ropeTargets(): { leader: THREE.Vector3; team?: THREE.Vector3[] }
 }
 
 /* ---- per frame ---- */
-let sendT = 0, listT = 0, lastState = '', sentClips = -1, aimT = 0, ovT = 0, lastAimKey = '';
+let sendT = 0, listT = 0, lastState = '', sentClips = -1, aimT = 0, ovT = 0, lastAimKey = '', partnerWalking = false;
 const _n = new THREE.Vector3();
 /** Hands device: where your Feet partner's steered foot would go on the real climber, and whether it can (white/red). */
 function judgePartnerAim() {
@@ -621,10 +669,10 @@ export function updateRoom(dt: number) {
       const p = partnerId(), steering = kbAim.active && (kbAim.limb === 'lf' || kbAim.limb === 'rf') && !limbs[kbAim.limb].anim ? kbAim.limb : null;
       const sel = game.selected === 'lf' || game.selected === 'rf' ? game.selected : null;
       aimT += dt;
-      const key = `${sel}|${steering}`, changedNow = key !== lastAimKey;
-      if (p && (steering || changedNow) && (aimT >= 1 / ROOM.collabHz || changedNow)) {
+      const w = walkCmd.d, key = `${sel}|${steering}|${w}`, changedNow = key !== lastAimKey;
+      if (p && (steering || w || changedNow) && (aimT >= 1 / ROOM.collabHz || changedNow)) {
         aimT = 0; lastAimKey = key;
-        send({ t: 'to', id: p, m: { t: 'aim', sel, limb: steering, ...(steering ? { p: [Math.round(kbAim.p.x * 1000), Math.round(kbAim.p.y * 1000), Math.round(kbAim.p.z * 1000)] } : {}) } });
+        send({ t: 'to', id: p, m: { t: 'aim', sel, limb: steering, ...(steering ? { p: [Math.round(kbAim.p.x * 1000), Math.round(kbAim.p.y * 1000), Math.round(kbAim.p.z * 1000)] } : {}), ...(w ? { w } : {}) } });
       }
     }
     // collaborative Hands device: judge the foot your partner is steering (on the real climber) and send them what's
@@ -634,6 +682,9 @@ export function updateRoom(dt: number) {
       // the foot your partner steers: glide towards their latest point (evens out uneven arrival), then judge it there
       if (remoteAim.limb) remoteAim.p.lerp(remoteAim.target, 1 - Math.exp(-dt * ROOM.smooth));
       judgePartnerAim();
+      // your Feet partner walks the climber along the ground / a ledge (← →)
+      if (remoteWalk.d && performance.now() < remoteWalk.until && game.state === 'climb' && !game.selected && standingOn()) { walk(remoteWalk.d, dt); partnerWalking = true; }
+      else if (partnerWalking) { stopWalk(); partnerWalking = false; }
       ovT += dt;
       if (p && ovT >= 1 / ROOM.collabHz) {
         ovT = 0;

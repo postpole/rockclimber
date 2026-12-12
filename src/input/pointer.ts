@@ -17,7 +17,7 @@ import { limbs, LIMB_IDS } from '../climber/body';
 
 /** Keys that select a limb: Q left hand, E right hand, A left foot, D right foot. */
 const LIMB_KEYS: Record<string, LimbId> = { q: 'lh', e: 'rh', a: 'lf', d: 'rf' };
-import { game, preview, kbAim, clipPreview } from '../game/state';
+import { game, preview, kbAim, clipPreview, restartGate } from '../game/state';
 import { select, evaluatePlacement, tryMove, chalkUp, resetGame, letGo, toggleClipMode, placeClip, evaluateClip } from '../game/rules';
 import { FLAT_TYPES } from '../world/holds';
 import { stopConfetti } from '../fx/confetti';
@@ -153,7 +153,7 @@ export function updatePreview() {
   }
 }
 
-function startClimb() { $('win').classList.add('hidden'); stopConfetti(); resetGame(); game.state = 'climb'; }
+export function startClimb() { $('win').classList.add('hidden'); stopConfetti(); resetGame(); game.state = 'climb'; }
 
 export function setupInput() {
   // The mouse plays no part in the game (limbs, clips, camera are keyboard on a computer); it only works the HTML
@@ -230,13 +230,14 @@ export function setupInput() {
   $('btnClip').addEventListener('click', () => toggleClipMode());
   $('btnCam').addEventListener('click', recenterCamera);
   $('btnHelp').addEventListener('click', () => { $('title').classList.remove('hidden'); $('btnStart').textContent = game.state === 'title' ? 'Start climbing' : 'Resume'; });
-  $('btnRestart').addEventListener('click', () => { if (game.state === 'title') return; startClimb(); toast('New attempt', 'good'); });
+  // (collaborative: the partner has to agree first, see requestRestart() in net/room.ts)
+  $('btnRestart').addEventListener('click', () => { if (game.state === 'title' || restartGate.ask?.()) return; startClimb(); toast('New attempt', 'good'); });
   $('btnStart').addEventListener('click', () => {
     $('title').classList.add('hidden');
     markIntroSeen(); // from now on a reload goes straight into the game
     if (game.state === 'title') { startClimb(); cam.pos.set(0, 3, 9); }
   });
-  $('btnAgain').addEventListener('click', () => { startClimb(); });
+  $('btnAgain').addEventListener('click', () => { if (restartGate.ask?.()) return; startClimb(); });
 
   // keyboard
   addEventListener('keydown', e => {

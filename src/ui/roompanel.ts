@@ -9,7 +9,7 @@ import { ROOM } from '../config';
 import {
   room, onRoomChange, createRoom, joinRoom, leaveRoom, roomLink, normalizeCode, roomsAvailable, watch, standings, roster,
   climberName, charColor, charOf, mySpot, pickSpot, lockSpot, climbersNeeded, joinedListeners, refusedListeners,
-  switchLimbs, answerSwap, swapAskListeners, type RoomMode, type Role,
+  switchLimbs, answerSwap, swapAskListeners, answerRestart, restartAskListeners, type RoomMode, type Role,
 } from '../net/room';
 import { view, ctrl } from '../game/state';
 import { isCoarse } from '../core/math';
@@ -283,6 +283,17 @@ export function setupRoomPanel() {
   });
   $('swapYes').addEventListener('click', () => { $('swapAsk').classList.add('hidden'); answerSwap(swapFrom, true); });
   $('swapNo').addEventListener('click', () => { $('swapAsk').classList.add('hidden'); answerSwap(swapFrom, false); });
+  // your partner asks to restart the climb from the ground (the prompt closes itself after 20 s: the request lapses)
+  let restartTimer = 0;
+  const closeRestart = () => { $('restartAsk').classList.add('hidden'); clearTimeout(restartTimer); };
+  restartAskListeners.push(from => {
+    if (!from) { closeRestart(); return; }
+    $('restartAsk').classList.remove('hidden');
+    clearTimeout(restartTimer);
+    restartTimer = window.setTimeout(() => { if (!$('restartAsk').classList.contains('hidden')) { closeRestart(); } }, 20000); // no answer: the request lapses
+  });
+  $('restartYes').addEventListener('click', () => { closeRestart(); answerRestart(true); });
+  $('restartNo').addEventListener('click', () => { closeRestart(); answerRestart(false); });
   $('spotClose').addEventListener('click', closeSpots);
   // entering a collaborative room: everyone chooses their climber and limbs first
   joinedListeners.push(() => { if (room.mode === 'collab' && !room.spotLocked) { panel.classList.add('hidden'); openSpots(); } });

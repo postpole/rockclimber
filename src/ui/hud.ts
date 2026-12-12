@@ -110,7 +110,8 @@ export function updateHUD(dt: number) {
       if (preview.live && preview.pending) txt = 'Checking that spot with your partner…';
       else if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : (limbs[sel].hand ? 'Enter to grab here · Esc to put it back' : 'Enter to place it here · Esc to put it back')) : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
-    } else if (!isCoarse && standingOn() && game.moves > 0 && !ctrl.mirror) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
+    } else if (!isCoarse && standingOn() && ctrl.limbs === 'feet') txt = `← → walk along the ${standingOn()!.type} · A or D picks a foot`;
+    else if (!isCoarse && standingOn() && game.moves > 0 && ctrl.limbs === 'all') txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
     // collaborative: only the limbs you control
     else if (ctrl.limbs === 'feet') txt = isCoarse ? 'Tap a foot on your climber, then tap the rock where it should go' : 'Press A or D to pick a foot, then the arrows to move it · Enter places it';
     else if (ctrl.limbs === 'hands') txt = isCoarse ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Press Q or E to pick a hand, then the arrows to move it · Enter grabs';
