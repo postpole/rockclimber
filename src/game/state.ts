@@ -45,8 +45,25 @@ export const ctrl = { limbs: 'all' as 'all' | 'hands' | 'feet', mirror: false, r
  */
 export const remoteAim = { limb: null as LimbId | null, p: new THREE.Vector3(), until: 0 };
 
+/**
+ * Collaborative rooms share one climber, run on the Hands person's device. What's drawn over it is shared too, so both
+ * screens show the same thing:
+ *   partnerSel     the limb your partner has selected (its ring is lit on your screen too)
+ *   partnerMarker  your partner's placement marker (where their steered limb would go, white/red)
+ *   myVerdict      Feet person: the Hands device's white/red verdict for the foot you're steering (you never decide it)
+ *   clipShared     Feet person: the clip marker while your partner places a clip
+ *   moveOrigin     Hands device: the move being made right now came from your partner (their messages go to them)
+ *   teamMsg        send a message to your partner too (set by net/room.ts; climber events everyone should see)
+ */
+export const partnerSel = { limb: null as LimbId | null };
+export const partnerMarker = { live: false, ok: false, point: new THREE.Vector3(), why: '' };
+export const myVerdict = { limb: null as LimbId | null, ok: false, why: '', at: 0 };
+export const clipShared = { live: false, ok: false, point: new THREE.Vector3() };
+export const moveOrigin = { partner: false };
+export const teamMsg = { send: null as null | ((text: string, kind: '' | 'good' | 'bad') => void) };
+
 /** Collaborative Feet person: where foot moves go (net/room.ts sends them to the Hands person who runs the climber). */
-export const moveListeners: ((id: 'lf' | 'rf', holdId: number) => void)[] = [];
+export const moveListeners: ((id: 'lf' | 'rf', x: number, y: number) => void)[] = [];
 
 /** Whose climb the camera shows: null = yours, else a room player's id (picked in the room's player list). */
 export const view = { watch: null as string | null };
@@ -55,7 +72,7 @@ export const view = { watch: null as string | null };
 export const clipPreview = { live: false, ok: false, point: V(), why: '', x: 0, y: 0, kb: false };
 
 /** The placement marker: white when the picked spot works, red when it doesn't. */
-export const preview = { live: false, ok: false, point: V(), flash: 0, why: '' };
+export const preview = { live: false, ok: false, point: V(), flash: 0, why: '', pending: false };
 
 export function resetStats() {
   Object.assign(game, { moves: 0, falls: 0, time: 0, started: false, best: 0, chalk: GRIP.chalkUses, checkpoint: null, pumpWarned: false, numbWarned: false, balanceT: 0, clipCooldown: 0, clipMode: false, checkpointX: 0, celebrateT: -1 });

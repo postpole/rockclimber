@@ -10,13 +10,13 @@ import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMar
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners, remoteAim } from './state';
+import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners, remoteAim, moveOrigin, teamMsg } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
 import { routeStart } from '../world/route';
 import { chalkPuff } from '../fx/chalk';
-import { toast, syncLimbButtons, fmtWait } from '../ui/hud';
+import { toast, toastAll, syncLimbButtons, fmtWait } from '../ui/hud';
 import { cam } from '../input/camera';
 import type { Hold, LimbId, Placement, RockHit, Stance } from '../types';
 
@@ -216,14 +216,19 @@ export function tryMove(id: LimbId, h: Hold) {
   const l = limbs[id];
   if (game.state !== 'climb' || l.anim) return;
   if (ctrl.mirror) { // the Feet person: the Hands person runs the climber, so send them the move
-    if (id === 'lf' || id === 'rf') for (const f of moveListeners) f(id, h.id);
+    if (id === 'lf' || id === 'rf') for (const f of moveListeners) f(id, h.pos.x, h.pos.y);
     select(null);
     return;
   }
   const remaining = attached().filter(o => o !== id);
   if (!stableWith(remaining)) {
     const lowest = Math.max(...attached().map(o => limbs[o].hold!.y), 0);
-    if (lowest < 1.0) { toast('Grab a hold with a hand first', 'bad'); return; }
+    if (lowest < 1.0) {
+      // collaborative: the Feet person tried it, so they get the message; the Hands person learns why nothing happened
+      if (moveOrigin.partner) { teamMsg.send?.('Grab a hold with a hand first', 'bad'); toast('Your partner needs a hand on first', 'bad'); }
+      else toast('Grab a hold with a hand first', 'bad');
+      return;
+    }
   }
   game.started = true;
   l.anim = { from: l.eff.clone(), hold: h, toPos: contactPos(h, id), t: 0, dur: l.hand ? 0.34 : 0.4 };
@@ -246,7 +251,7 @@ function attach(id: LimbId, h: Hold) {
     const other = limbs[id === 'lf' ? 'rf' : 'lf'];
     if (other.hold && other.hold.type === 'ledge' && game.checkpoint !== h.y) {
       game.checkpoint = h.y; game.checkpointX = (h.x + other.hold.x) / 2; game.chalk = GRIP.chalkUses;
-      toast('Checkpoint! Rest on the ledge', 'good');
+      toastAll('Checkpoint! Rest on the ledge', 'good');
     }
   }
 }
@@ -313,7 +318,7 @@ export function placeClip(x: number, y: number, onRock = true) {
   game.clipCooldown = CLIP.cooldown;
   game.clipMode = false; clipPreview.live = false;
   game.started = true;
-  toast('Clipped ✓', 'good');
+  toastAll('Clipped ✓', 'good');
   return true;
 }
 
@@ -368,7 +373,7 @@ function climbPhysics(dt: number) {
   const off = P.x < minX ? minX - P.x : P.x > maxX ? P.x - maxX : 0;
   const imb = 1 + Math.max(0, off - 0.05) * 4;
   body.sway = lerp(body.sway, clamp((off - 0.05) * 0.6, 0, 0.12), dt * 3);
-  if (off > 0.35) { game.balanceT += dt; if (game.balanceT > 1.2) { toast('Off balance! Shift your weight', 'bad'); game.balanceT = -3; } }
+  if (off > 0.35) { game.balanceT += dt; if (game.balanceT > 1.2) { toastAll('Off balance! Shift your weight', 'bad'); game.balanceT = -3; } }
   else game.balanceT = Math.min(game.balanceT, 0);
 
   // grip fatigue (forearm pump)

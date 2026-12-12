@@ -12,7 +12,7 @@ import { SUMMIT } from '../config';
 import { camera, canvas } from '../render/stage';
 import { env } from '../world/environment';
 import { holdMeshes, ledgeMeshes, nearestOf } from '../world/holds';
-import { surfNormal } from '../world/terrain';
+import { surfNormal, surf } from '../world/terrain';
 import { limbs, LIMB_IDS } from '../climber/body';
 
 /** Keys that select a limb: Q left hand, E right hand, A left foot, D right foot. */
@@ -77,7 +77,23 @@ export function rockHit(x: number, y: number): RockHit | null {
   pickables = pickables || [env.face, env.lip, env.ground, ...ledgeMeshes, ...holdMeshes];
   _ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
   raycaster.setFromCamera(_ndc, camera);
-  const it = raycaster.intersectObjects(pickables, false)[0];
+  return hitFrom(raycaster.intersectObjects(pickables, false)[0]);
+}
+
+const _ro = new THREE.Vector3(), _rd = new THREE.Vector3(0, 0, -1);
+/**
+ * What's on the rock at wall coords x/y, looking straight at the wall (no camera involved). A steered limb's spot is
+ * judged this way in collaborative rooms, so the Hands device and the Feet person's screen get the same answer.
+ */
+export function wallHit(x: number, y: number): RockHit | null {
+  pickables = pickables || [env.face, env.lip, env.ground, ...ledgeMeshes, ...holdMeshes];
+  if (y < 0.12) { const p = new THREE.Vector3(x, 0.02, surf(x, 0) + 0.3); return { point: p, hold: nearestOf('ground', p, 0.6), ground: true }; }
+  _ro.set(x, y, surf(x, Math.min(y, SUMMIT - 1e-3)) + 1.2);
+  raycaster.set(_ro, _rd);
+  return hitFrom(raycaster.intersectObjects(pickables, false)[0]);
+}
+
+function hitFrom(it: THREE.Intersection | undefined): RockHit | null {
   if (!it) return null;
   const o = it.object, p = it.point.clone();
   if (o.userData.hold) return { point: p, hold: o.userData.hold };

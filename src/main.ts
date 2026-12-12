@@ -22,7 +22,7 @@ import { updateTopout } from './game/topout';
 import { updateMantle } from './game/mantle';
 import { updatePuffs } from './fx/chalk';
 import { initHUD, updateHUD, toast } from './ui/hud';
-import { buildMarkers, updateMarkers } from './ui/markers';
+import { buildMarkers, updateMarkers, markerState } from './ui/markers';
 import { cam, updateCamera } from './input/camera';
 import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
 import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
@@ -99,6 +99,6 @@ frame();
 
 // Debug/test hook (used by automated play-tests). Safe to remove for release.
 (window as any).__game = {
-  camera, renderer, scene, room, ctrl, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, routeChecks, laneStarts, botMove: bestMove, holds, body, pose, bolts, cam,
+  markers: markerState, camera, renderer, scene, room, ctrl, game, kbAim, preview, limbs, spine, route: ROUTE, routeCheck, routeChecks, laneStarts, botMove: bestMove, holds, body, pose, bolts, cam,
   select, tryMove, evaluatePlacement, useRule, rockHit, placeAt, chalkUp, letGo, toggleClipMode, placeClip, evaluateClip, standingOn, walk, startFall, standOn, findStanceNear, setStance, contactPos, surf, clearOfRock,
 };

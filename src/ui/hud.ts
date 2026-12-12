@@ -2,7 +2,7 @@
 import { clamp, isCoarse } from '../core/math';
 import { SUMMIT, LEDGES } from '../config';
 import { limbs, body } from '../climber/body';
-import { game, preview, clipPreview, ctrl } from '../game/state';
+import { game, preview, clipPreview, ctrl, teamMsg } from '../game/state';
 import { fall } from '../game/fall';
 import { attached, stableWith, standingOn } from '../game/rules';
 import { CLIP } from '../config';
@@ -18,12 +18,28 @@ export function fmtWait(s: number) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
 
-export function toast(msg: string, kind: '' | 'good' | 'bad' = '') {
+/**
+ * Pop-up messages. They queue instead of replacing each other, so two arriving together (e.g. your partner's
+ * "Clipped ✓" and "Off balance!") both show, one after the other. The same message again just stays up longer.
+ */
+type ToastKind = '' | 'good' | 'bad';
+const toastQueue: { msg: string; kind: ToastKind }[] = [];
+function showToast(msg: string, kind: ToastKind, secs: number) {
   const el = $('toast');
   el.textContent = msg;
   el.className = 'show ' + kind;
-  toastTimer = 1.6;
+  toastTimer = secs;
 }
+export function toast(msg: string, kind: ToastKind = '') {
+  const el = $('toast');
+  if (toastTimer <= 0 || el.textContent === msg) { showToast(msg, kind, 1.6); return; }
+  if (toastQueue.some(t => t.msg === msg)) return;
+  toastQueue.push({ msg, kind });
+  if (toastQueue.length > 3) toastQueue.shift();
+  if (toastTimer > 0.9) toastTimer = 0.9; // the current one makes room sooner
+}
+/** A climber event both collaborative partners should see (falls, clips, checkpoints, balance): you and your partner. */
+export function toastAll(msg: string, kind: ToastKind = '') { toast(msg, kind); teamMsg.send?.(msg, kind); }
 
 /** Stopwatch format with tenths, e.g. 1:23.4 */
 export function fmtClock(s: number) { const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1); }
@@ -50,7 +66,10 @@ export function initHUD() {
 
 let hudT = 0;
 export function updateHUD(dt: number) {
-  if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
+  if (toastTimer > 0) {
+    toastTimer -= dt;
+    if (toastTimer <= 0) { const next = toastQueue.shift(); if (next) showToast(next.msg, next.kind, toastQueue.length ? 1.1 : 1.6); else $('toast').classList.remove('show'); }
+  }
   hudT += dt; if (hudT < 0.05) return; hudT = 0; // 20 Hz is plenty for DOM updates
 
   const h = game.state === 'falling' && fall.rag ? Math.max(0, fall.rag.p.pelvis.y - 0.88) : Math.max(0, body.P.y - 0.88);
@@ -88,9 +107,10 @@ export function updateHUD(dt: number) {
       else txt = isCoarse ? (clipPreview.live ? 'Tap to clip here · Esc to cancel' : 'Tap the rock to place your clip') : 'Arrows move the clip · Enter places it · Esc cancels';
     } else if (sel) {
       txt = isCoarse ? `${limbs[sel].name}: drag it, or tap the rock where it should go` : `${limbs[sel].name}: arrows move it · Enter grabs · Esc puts it back`;
-      if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : 'Enter to grab here · Esc to put it back') : '✕ ' + preview.why; }
+      if (preview.live && preview.pending) txt = 'Checking that spot with your partner…';
+      else if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : (limbs[sel].hand ? 'Enter to grab here · Esc to put it back' : 'Enter to place it here · Esc to put it back')) : '✕ ' + preview.why; }
       if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
-    } else if (!isCoarse && standingOn() && game.moves > 0) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
+    } else if (!isCoarse && standingOn() && game.moves > 0 && !ctrl.mirror) txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
     // collaborative: only the limbs you control
     else if (ctrl.limbs === 'feet') txt = isCoarse ? 'Tap a foot on your climber, then tap the rock where it should go' : 'Press A or D to pick a foot, then the arrows to move it · Enter places it';
     else if (ctrl.limbs === 'hands') txt = isCoarse ? 'Tap a hand on your climber, then tap the rock where it should go' : 'Press Q or E to pick a hand, then the arrows to move it · Enter grabs';

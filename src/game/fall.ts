@@ -12,7 +12,7 @@ import type { PoseKey } from '../climber/body';
 import { game } from './state';
 import { select, standOn, setStance } from './rules';
 import { routeStart } from '../world/route';
-import { toast, setFade } from '../ui/hud';
+import { toastAll, setFade } from '../ui/hud';
 import type { Bolt } from '../types';
 
 interface Ragdoll {
@@ -39,7 +39,7 @@ const RAG_LINKS: [PoseKey, PoseKey][] = [
 export function startFall(reason?: string, pulled = false) {
   game.state = 'falling'; game.falls++; fall.t = 0; game.clipMode = false; fall.pulled = pulled;
   select(null);
-  toast(reason || 'Falling!', 'bad');
+  toastAll(reason || 'Falling!', 'bad');
   const p = {} as Ragdoll['p'], q = {} as Ragdoll['q'];
   for (const k of POSE_KEYS) {
     p[k] = pose[k].clone();
@@ -110,5 +110,5 @@ function respawn() {
   game.state = 'climb';
   game.pumpWarned = false;
   setTimeout(() => setFade(0), 60);
-  toast('Back on the rock', 'good');
+  toastAll('Back on the rock', 'good');
 }

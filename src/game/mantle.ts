@@ -14,7 +14,7 @@ import { nearestHold } from '../world/holds';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, buildClimbPose, solveBody, contactPos, pose } from '../climber/body';
 import { game } from './state';
 import { select, setStance } from './rules';
-import { toast } from '../ui/hud';
+import { toast, toastAll } from '../ui/hud';
 import type { Hold, LimbId } from '../types';
 
 const M = {
@@ -39,7 +39,7 @@ export function startMantle(ledgeY: number) {
   M.low.set(lerp(body.P.x, x, 0.5), ledgeY - 0.1, zOut);
   M.press.set(x, ledgeY + 0.15, M.front + 0.22);
   M.end.copy(solveBody({ lh: null, rh: null, lf: M.lfAt, rf: M.rfAt }, V(x, ledgeY + 0.85, M.lf.z + 0.4)).P);
-  toast('Mantling onto the ledge', 'good');
+  toastAll('Mantling onto the ledge', 'good');
 }
 
 /** Foot hanging below the hip, kept in front of the shelf. */
@@ -92,6 +92,6 @@ function finish(_t: number) {
   game.state = 'climb';
   if (game.checkpoint !== M.y) {
     game.checkpoint = M.y; game.checkpointX = (M.lf!.x + M.rf!.x) / 2; game.chalk = GRIP.chalkUses;
-    toast('Checkpoint! Rest on the ledge', 'good');
+    toastAll('Checkpoint! Rest on the ledge', 'good');
   }
 }

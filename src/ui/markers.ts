@@ -1,9 +1,15 @@
-/** In-world markers: selection rings on hands/feet, the white/red placement marker and the cyan clip marker. */
+/**
+ * In-world markers: selection rings on hands/feet, the white/red placement marker and the cyan clip marker.
+ * Collaborative rooms: both partners see the same thing. The Feet person's rings sit on the shared climber as drawn on
+ * their screen; each partner's selection lights its ring on both screens; your partner's placement marker shows too
+ * (a ring without the centre dot), with the same white/red; the Hands person's clip marker shows for the Feet person.
+ */
 import * as THREE from 'three';
 import { isCoarse } from '../core/math';
 import { scene, camera } from '../render/stage';
-import { limbs, LIMB_IDS } from '../climber/body';
-import { game, preview, clipPreview } from '../game/state';
+import { limbs, LIMB_IDS, type PoseKey } from '../climber/body';
+import { game, preview, clipPreview, ctrl, partnerSel, partnerMarker, clipShared } from '../game/state';
+import { sharedClimberPose } from '../net/room';
 import { gripColor } from './hud';
 import type { LimbId } from '../types';
 
@@ -14,6 +20,10 @@ const ghost = new THREE.Group();
 const clipMat = new THREE.MeshBasicMaterial({ color: '#4fd8ff', transparent: true, opacity: 0.95, depthTest: false, toneMapped: false });
 const clipGhost = new THREE.Group();
 const ghostMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, toneMapped: false });
+/** Your collaborative partner's placement marker. */
+const partnerGhost = new THREE.Group();
+const partnerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false, toneMapped: false });
+const ENDS: Record<LimbId, PoseKey> = { lh: 'lHa', rh: 'rHa', lf: 'lFt', rf: 'rFt' };
 
 export function buildMarkers() {
   for (const id of LIMB_IDS) {
@@ -23,6 +33,8 @@ export function buildMarkers() {
   const a = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.11, 18), ghostMat), b = new THREE.Mesh(new THREE.CircleGeometry(0.035, 10), ghostMat);
   a.renderOrder = b.renderOrder = 21;
   ghost.add(a, b); ghost.visible = false; scene.add(ghost);
+  const pa = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.105, 18), partnerMat);
+  pa.renderOrder = 21; partnerGhost.add(pa); partnerGhost.visible = false; scene.add(partnerGhost);
   const cr = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.15, 24), clipMat), cd = new THREE.Mesh(new THREE.RingGeometry(0.0, 0.03, 12), clipMat);
   const cb = new THREE.Mesh(new THREE.PlaneGeometry(0.02, 0.1), clipMat); cb.position.y = -0.07;
   cr.renderOrder = cd.renderOrder = cb.renderOrder = 22;
@@ -31,28 +43,50 @@ export function buildMarkers() {
 
 export function updateMarkers(dt: number, t: number) {
   const show = game.state === 'climb';
+  const sp = sharedClimberPose(); // collaborative Feet person: the rings go on the shared climber as drawn here
   for (const id of LIMB_IDS) {
     const r = rings[id], l = limbs[id];
-    r.visible = show && !l.anim;
+    r.visible = show && (sp ? true : !l.anim);
     if (!r.visible) continue;
-    r.position.copy(l.eff); r.lookAt(camera.position);
-    const sel = game.selected === id;
+    r.position.copy(sp ? sp[ENDS[id]] : l.eff); r.lookAt(camera.position);
+    const sel = game.selected === id || partnerSel.limb === id;
     r.material.color.set(sel ? '#ffe066' : l.hand ? gripColor(l.grip) : '#ffffff');
     r.material.opacity = sel ? 1 : 0.8;
     r.scale.setScalar(sel ? 1.25 + Math.sin(t * 8) * 0.12 : isCoarse ? 1.15 : 1);
   }
-  // placing a clip: cyan where it can go, red where it can't
-  clipGhost.visible = show && game.clipMode && clipPreview.live;
-  if (clipGhost.visible) {
-    clipGhost.position.copy(clipPreview.point); clipGhost.lookAt(camera.position);
-    clipMat.color.set(clipPreview.ok ? '#4fd8ff' : '#ff3b30');
+  // placing a clip: cyan where it can go, red where it can't (the Feet person sees their partner's)
+  const clip = game.clipMode && clipPreview.live ? clipPreview : ctrl.mirror && clipShared.live ? clipShared : null;
+  clipGhost.visible = show && !!clip;
+  if (clip) {
+    clipGhost.position.copy(clip.point); clipGhost.lookAt(camera.position);
+    clipMat.color.set(clip.ok ? '#4fd8ff' : '#ff3b30');
     clipGhost.scale.setScalar(1 + Math.sin(t * 7) * 0.08);
   }
   if (preview.flash > 0) preview.flash -= dt;
   ghost.visible = show && (preview.live || preview.flash > 0);
   if (ghost.visible) {
     ghost.position.copy(preview.point); ghost.lookAt(camera.position);
-    ghostMat.color.set(preview.ok ? '#ffffff' : '#ff3b30');
-    ghost.scale.setScalar((preview.ok ? 1 : 1.15) + Math.sin(t * 9) * 0.08);
+    // (Feet person, before the Hands device's verdict for this spot arrives: grey for a moment, never a guess)
+    ghostMat.color.set(preview.pending ? '#cfcfcf' : preview.ok ? '#ffffff' : '#ff3b30');
+    ghost.scale.setScalar((preview.ok || preview.pending ? 1 : 1.15) + Math.sin(t * 9) * 0.08);
   }
+  // your collaborative partner's placement marker, with the same white/red they see
+  partnerGhost.visible = show && partnerMarker.live;
+  if (partnerGhost.visible) {
+    partnerGhost.position.copy(partnerMarker.point); partnerGhost.lookAt(camera.position);
+    partnerMat.color.set(partnerMarker.ok ? '#ffffff' : '#ff3b30');
+    partnerGhost.scale.setScalar((partnerMarker.ok ? 1 : 1.15) + Math.sin(t * 9 + 1.5) * 0.08);
+  }
+}
+
+/** For play-tests (window.__game.markers()): what's drawn right now: rings, your marker, your partner's, the clip marker. */
+export function markerState() {
+  const v = (o: THREE.Object3D) => (o.visible ? o.position.toArray().map(n => +n.toFixed(3)) : null);
+  const col = (m: THREE.MeshBasicMaterial) => '#' + m.color.getHexString();
+  return {
+    rings: Object.fromEntries(LIMB_IDS.map(id => [id, { at: v(rings[id]), color: col(rings[id].material) }])),
+    mine: { at: v(ghost), color: col(ghostMat) },
+    partner: { at: v(partnerGhost), color: col(partnerMat) },
+    clip: { at: v(clipGhost), color: col(clipMat) },
+  };
 }

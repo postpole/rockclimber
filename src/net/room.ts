@@ -24,12 +24,14 @@ import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT, CL } from '../config';
 import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, ik, type Pose } from '../climber/body';
 import { clearOfRock } from '../world/terrain';
 import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
-import { game, team, view, ctrl, moveListeners, kbAim, remoteAim } from '../game/state';
+import { game, team, view, ctrl, moveListeners, kbAim, remoteAim, preview, clipPreview, partnerSel, partnerMarker, myVerdict, clipShared, moveOrigin, teamMsg } from '../game/state';
 import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove } from '../game/rules';
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { holds } from '../world/holds';
 import { routeStart, laneStarts } from '../world/route';
 import { scene } from '../render/stage';
+import { wallHit } from '../input/pointer';
+import { surfNormal } from '../world/terrain';
 import { toast } from '../ui/hud';
 import { topOut } from '../game/topout';
 import type { LimbId } from '../types';
@@ -41,10 +43,15 @@ export interface PlayerInfo { id: string; slot: number; color: string; height: n
 interface Snap { p: number[]; g: number; h: number; m: string; f: number; tm: number; hs?: number[]; bp?: number[]; gr?: number[]; mv?: number }
 /** Direct messages between collaborative partners (through the server's `to`/`from`). */
 type Direct =
-  | { t: 'move'; limb: 'lf' | 'rf'; hold: number }      // Feet → Hands: put this foot on this hold
+  | { t: 'place'; limb: 'lf' | 'rf'; p: number[] }      // Feet → Hands: put this foot here (wall x/y in mm)
   | { t: 'refused'; why: string }                        // Hands → Feet: that foot move didn't work
+  | { t: 'msg'; text: string; kind: '' | 'good' | 'bad' } // Hands → Feet: a climber event / a message for you
+  // Hands → Feet, ~30x a second: what's drawn over the climber, so both screens show the same thing: the limb the
+  // Hands person has selected, their placement marker [x, y, z mm, ok], the verdict for the foot the Feet person is
+  // steering, and the clip marker while placing a clip
+  | { t: 'ov'; sel: LimbId | null; m: number[] | null; v: { limb: LimbId; ok: boolean; why: string } | null; cp: number[] | null }
   | { t: 'clips'; list: { x: number; y: number }[]; wait: number } // Hands → Feet: your climber's clips
-  | { t: 'aim'; limb: 'lf' | 'rf' | null; p?: number[] } // Feet → Hands: the foot I'm steering is here (null: stopped)
+  | { t: 'aim'; sel: 'lf' | 'rf' | null; limb: 'lf' | 'rf' | null; p?: number[] } // Feet → Hands: my selected foot, and the one I'm steering (its point, mm)
   | { t: 'swapAsk' }                                     // either partner: shall we trade Hands and Feet?
   | { t: 'swapNo' };                                     // the answer was no
 type ToServer =
@@ -65,7 +72,7 @@ type FromServer =
   | { t: 'refused'; why: string }
   | { t: 'error'; why: 'no-room' | 'full' | 'busy' };
 
-interface Remote { info: PlayerInfo; model: ClimberModel; target: number[] | null; cur: Pose; grip: number; label: THREE.Sprite; snap: Snap | null }
+interface Remote { info: PlayerInfo; model: ClimberModel; target: number[] | null; cur: Pose; grip: number; label: THREE.Sprite; snap: Snap | null; prev: number[]; recvAt: number; gap: number }
 
 export type RoomStatus = 'off' | 'connecting' | 'in';
 export const room = {
@@ -324,6 +331,7 @@ function applyRoles(first: boolean) {
     goToLane(char, !first && prevLane !== char);
     if (switched && room.spotLocked) { try { sessionStorage.setItem(LOCK_KEY + room.code, JSON.stringify({ char, role })); } catch { /* not remembered */ } }
     climber.visible = !ctrl.mirror; // the Feet person sees their partner's climber (the one the Hands person runs)
+    partnerSel.limb = null; partnerMarker.live = false; myVerdict.limb = null; clipShared.live = false; remoteAim.limb = null;
     if (ctrl.mirror) { clearClips(); game.clipCooldown = 0; mirrorSeen = false; }
     if (role === 'hands') sentClips = -1; // (re)send your climber's clips to a new partner
     if (game.selected && (!ctrl.ready || !mayMove(game.selected, true))) select(null);
@@ -380,19 +388,30 @@ export const joinedListeners: (() => void)[] = [];
 /** Messages from your collaborative partner. */
 function onDirect(from: string, m: Direct) {
   if (from !== partnerId()) return;
-  if (m.t === 'move' && !ctrl.mirror) {
-    // your Feet partner moved a foot: make the move on the climber you run (it's checked here, like your own moves)
-    const h = holds[m.hold];
-    if (!h || (m.limb !== 'lf' && m.limb !== 'rf')) return;
+  if (m.t === 'place' && !ctrl.mirror) {
+    // your Feet partner places a foot: judged here on the real climber, exactly like the marker they were shown
+    if ((m.limb !== 'lf' && m.limb !== 'rf') || !Array.isArray(m.p)) return;
+    remoteAim.limb = null; partnerSel.limb = null; partnerMarker.live = false;
     if (game.state !== 'climb' || limbs[m.limb].anim) return;
-    const ev = evaluatePlacement(m.limb, { point: h.pos.clone(), hold: h });
+    const ev = evaluatePlacement(m.limb, wallHit(m.p[0] / 1000, m.p[1] / 1000));
     if (!ev.ok) { send({ t: 'to', id: from, m: { t: 'refused', why: ev.why || "Can't go there" } }); return; }
-    tryMove(m.limb, h);
+    moveOrigin.partner = true;
+    try { tryMove(m.limb, ev.hold!); } finally { moveOrigin.partner = false; }
   } else if (m.t === 'aim' && !ctrl.mirror) {
-    // your Feet partner is steering a foot: it follows their pointer on your climber (expires if they go quiet)
+    // your Feet partner's selection and the foot they're steering (it follows their pointer on your climber; expires)
+    partnerSel.limb = m.sel;
     if (m.limb && Array.isArray(m.p) && m.p.length === 3) { remoteAim.limb = m.limb; remoteAim.p.set(m.p[0] / 1000, m.p[1] / 1000, m.p[2] / 1000); remoteAim.until = performance.now() + 400; }
     else remoteAim.limb = null;
-  } else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
+  } else if (m.t === 'ov' && ctrl.mirror) {
+    // what's drawn over the climber, from the Hands device: the same on both screens
+    partnerSel.limb = m.sel;
+    partnerMarker.live = !!m.m;
+    if (m.m) { partnerMarker.point.set(m.m[0] / 1000, m.m[1] / 1000, m.m[2] / 1000); partnerMarker.ok = m.m[3] === 1; }
+    if (m.v) { myVerdict.limb = m.v.limb; myVerdict.ok = m.v.ok; myVerdict.why = m.v.why; myVerdict.at = performance.now(); }
+    clipShared.live = !!m.cp;
+    if (m.cp) { clipShared.point.set(m.cp[0] / 1000, m.cp[1] / 1000, m.cp[2] / 1000); clipShared.ok = m.cp[3] === 1; }
+  } else if (m.t === 'msg' && ctrl.mirror) toast(m.text, m.kind);
+  else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
   else if (m.t === 'swapAsk') for (const f of swapAskListeners) f(from);
   else if (m.t === 'swapNo') toast('Your partner kept their limbs', 'bad');
   else if (m.t === 'clips' && ctrl.mirror) {
@@ -416,7 +435,7 @@ function addRemote(info: PlayerInfo) {
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
   label.renderOrder = 30; label.visible = false;
   scene.add(label);
-  const r: Remote = { info: { ...info }, model, target: null, cur, grip: 0, label, snap: null };
+  const r: Remote = { info: { ...info }, model, target: null, cur, grip: 0, label, snap: null, prev: new Array(POSE_KEYS.length * 3).fill(0), recvAt: 0, gap: 1 / ROOM.sendHz };
   room.remotes.set(info.id, r);
   drawLabel(r);
   changed();
@@ -494,7 +513,12 @@ function updateRemote(id: string, s: Snap) {
   const r = room.remotes.get(id);
   if (!r || !Array.isArray(s.p) || s.p.length !== POSE_KEYS.length * 3) return;
   const first = !r.target;
+  // remember the previous pose and the time between updates, to predict where the climber is going in between
+  const now = performance.now() / 1000;
+  if (r.target) { for (let i = 0; i < r.prev.length; i++) r.prev[i] = r.target[i]; r.gap = Math.min(0.25, Math.max(1 / 60, now - r.recvAt)); }
+  r.recvAt = now;
   r.target = s.p; r.grip = s.g; r.snap = s;
+  if (first) for (let i = 0; i < r.prev.length; i++) r.prev[i] = s.p[i];
   if (first) { POSE_KEYS.forEach((k, i) => r.cur[k].set(s.p[i * 3] / 1000, s.p[i * 3 + 1] / 1000, s.p[i * 3 + 2] / 1000)); r.model.group.visible = r.label.visible = true; }
   if (s.m === 'topout' && r.info.mode !== 'topout') {
     const mineRunner = ctrl.mirror && id === partnerId();
@@ -567,7 +591,18 @@ export function ropeTargets(): { leader: THREE.Vector3; team?: THREE.Vector3[] }
 }
 
 /* ---- per frame ---- */
-let sendT = 0, listT = 0, lastState = '', sentClips = -1, aimT = 0, aimSent = false;
+let sendT = 0, listT = 0, lastState = '', sentClips = -1, aimT = 0, ovT = 0, lastAimKey = '';
+const _n = new THREE.Vector3();
+/** Hands device: where your Feet partner's steered foot would go on the real climber, and whether it can (white/red). */
+function judgePartnerAim() {
+  const id = remoteAim.limb && performance.now() < remoteAim.until && !limbs[remoteAim.limb].anim ? remoteAim.limb : null;
+  if (!id || game.state !== 'climb') { partnerMarker.live = false; return; }
+  const hit = wallHit(remoteAim.p.x, remoteAim.p.y);
+  if (!hit) { partnerMarker.live = false; return; }
+  const ev = evaluatePlacement(id, hit);
+  partnerMarker.live = true; partnerMarker.ok = ev.ok; partnerMarker.why = ev.why || '';
+  partnerMarker.point.copy(hit.point).addScaledVector(surfNormal(hit.point.x, hit.point.y, _n), 0.03);
+}
 const _snap: Snap = { p: new Array(POSE_KEYS.length * 3).fill(0), g: 0, h: 0, m: '', f: 0, tm: 0 };
 const _hs = [-1, -1, -1, -1], _bp = [0, 0, 0], _gr = [100, 100];
 export function updateRoom(dt: number) {
@@ -580,12 +615,34 @@ export function updateRoom(dt: number) {
       const p = partnerId();
       if (p && sentClips !== bolts.length) { sentClips = bolts.length; send({ t: 'to', id: p, m: { t: 'clips', list: bolts.map(b => ({ x: b.x, y: b.y })), wait: game.clipCooldown } }); }
     }
-    // collaborative Feet person: tell your partner where the foot you're steering is, so it follows your pointer
+    // collaborative Feet person: tell your partner which foot you've selected and where the one you're steering is, so
+    // it follows your pointer on the shared climber and they see your ring and marker (sent at once when it changes)
     if (ctrl.mirror) {
-      const p = partnerId(), steering = kbAim.active && (kbAim.limb === 'lf' || kbAim.limb === 'rf') ? kbAim.limb : null;
+      const p = partnerId(), steering = kbAim.active && (kbAim.limb === 'lf' || kbAim.limb === 'rf') && !limbs[kbAim.limb].anim ? kbAim.limb : null;
+      const sel = game.selected === 'lf' || game.selected === 'rf' ? game.selected : null;
       aimT += dt;
-      if (p && steering && aimT >= 1 / ROOM.collabHz) { aimT = 0; aimSent = true; send({ t: 'to', id: p, m: { t: 'aim', limb: steering, p: [Math.round(kbAim.p.x * 1000), Math.round(kbAim.p.y * 1000), Math.round(kbAim.p.z * 1000)] } }); }
-      else if (p && !steering && aimSent) { aimSent = false; send({ t: 'to', id: p, m: { t: 'aim', limb: null } }); }
+      const key = `${sel}|${steering}`, changedNow = key !== lastAimKey;
+      if (p && (steering || changedNow) && (aimT >= 1 / ROOM.collabHz || changedNow)) {
+        aimT = 0; lastAimKey = key;
+        send({ t: 'to', id: p, m: { t: 'aim', sel, limb: steering, ...(steering ? { p: [Math.round(kbAim.p.x * 1000), Math.round(kbAim.p.y * 1000), Math.round(kbAim.p.z * 1000)] } : {}) } });
+      }
+    }
+    // collaborative Hands device: judge the foot your partner is steering (on the real climber) and send them what's
+    // drawn over the climber, so both screens show the same rings, markers and white/red
+    if (runner && room.mode === 'collab') {
+      const p = partnerId();
+      judgePartnerAim();
+      ovT += dt;
+      if (p && ovT >= 1 / ROOM.collabHz) {
+        ovT = 0;
+        const mm = (v: THREE.Vector3) => [Math.round(v.x * 1000), Math.round(v.y * 1000), Math.round(v.z * 1000)];
+        send({ t: 'to', id: p, m: {
+          t: 'ov', sel: game.selected,
+          m: preview.live ? [...mm(preview.point), preview.ok ? 1 : 0] : null,
+          v: remoteAim.limb && partnerMarker.live ? { limb: remoteAim.limb, ok: partnerMarker.ok, why: partnerMarker.why } : null,
+          cp: game.clipMode && clipPreview.live ? [...mm(clipPreview.point), clipPreview.ok ? 1 : 0] : null,
+        } });
+      }
     }
     sendT += dt;
     if (runner && sendT >= 1 / (room.mode === 'collab' ? ROOM.collabHz : ROOM.sendHz)) {
@@ -609,13 +666,22 @@ export function updateRoom(dt: number) {
     const p = ctrl.mirror ? partnerId() : null, r = p ? room.remotes.get(p) : null;
     climber.visible = !ctrl.mirror || !(r && r.target);
   }
-  // other climbers glide towards their latest pose
-  const k = 1 - Math.exp(-dt * ROOM.smooth);
+  // other climbers glide towards their latest pose; in collaborative rooms predicted a little ahead (the way it was
+  // moving) between updates and caught up faster, so shared control looks as live as possible
+  const collab = room.mode === 'collab';
+  const k = 1 - Math.exp(-dt * (collab ? ROOM.collabSmooth : ROOM.smooth)), nowS = performance.now() / 1000;
+  sharedPose = null;
   for (const r of room.remotes.values()) {
     if (!r.target) continue;
-    const p = r.target;
-    for (let i = 0; i < POSE_KEYS.length; i++) r.cur[POSE_KEYS[i]].lerp(_v.set(p[i * 3] / 1000, p[i * 3 + 1] / 1000, p[i * 3 + 2] / 1000), k);
-    r.model.render(ownFootOn(r), null, r.info.mode === 'falling', (r.grip & 1) > 0, (r.grip & 2) > 0);
+    const p = r.target, q = r.prev;
+    const ahead = collab ? Math.min(1, (nowS - r.recvAt) / r.gap) * 0.9 : 0;
+    for (let i = 0; i < POSE_KEYS.length; i++) {
+      const j = i * 3;
+      r.cur[POSE_KEYS[i]].lerp(_v.set((p[j] + (p[j] - q[j]) * ahead) / 1000, (p[j + 1] + (p[j + 1] - q[j + 1]) * ahead) / 1000, (p[j + 2] + (p[j + 2] - q[j + 2]) * ahead) / 1000), k);
+    }
+    const shown = ownFootOn(r);
+    if (ctrl.mirror && r.info.id === partnerId()) sharedPose = shown; // your climber (as its Feet): rings drawn on it
+    r.model.render(shown, null, r.info.mode === 'falling', (r.grip & 1) > 0, (r.grip & 2) > 0);
     r.label.position.copy(r.cur.head).y += 0.36;
     // your own climber (you're its Feet) doesn't need a name tag
     r.label.visible = !(ctrl.mirror && r.info.id === partnerId());
@@ -624,6 +690,9 @@ export function updateRoom(dt: number) {
   if (listDirty && listT > 0.5) { listT = 0; listDirty = false; changed(); } // refresh the player list (heights) twice a second
 }
 const _v = new THREE.Vector3();
+/** Feet person: the pose of your shared climber as drawn on your screen (rings go on it), or null. */
+let sharedPose: Pose | null = null;
+export const sharedClimberPose = () => sharedPose;
 /**
  * Feet person: draw the foot you're steering right at your own marker on your screen, straight away (the climber
  * itself is your partner's, so otherwise your foot would trail your pointer by the round trip). Everyone else sees
@@ -658,7 +727,9 @@ export function initRoom() {
     } else if (q.get('room')) joinRoom(q.get('room')!);
   } else if (q.get('room') && roomsAvailable()) joinRoom(q.get('room')!);
   // collaborative Feet person: foot moves go to the Hands person, who runs the climber
-  moveListeners.push((limb, hold) => { const p = partnerId(); if (p) send({ t: 'to', id: p, m: { t: 'move', limb, hold } }); else toast(ctrl.waitMsg, 'bad'); });
+  moveListeners.push((limb, x, y) => { const p = partnerId(); if (p) send({ t: 'to', id: p, m: { t: 'place', limb, p: [Math.round(x * 1000), Math.round(y * 1000)] } }); else toast(ctrl.waitMsg, 'bad'); });
+  // climber events both partners should see go to the Feet person too
+  teamMsg.send = (text, kind) => { if (room.status === 'in' && room.mode === 'collab' && !ctrl.mirror) { const p = partnerId(); if (p) send({ t: 'to', id: p, m: { t: 'msg', text, kind } }); } };
   addEventListener('pagehide', () => { if (room.status !== 'off') leaveRoom(false, '', false); });
   // a message from just before the reload back to the solo rock
   let msg = '';

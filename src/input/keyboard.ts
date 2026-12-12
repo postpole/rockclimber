@@ -20,10 +20,10 @@ import { SUMMIT, KEYAIM } from '../config';
 import { camera } from '../render/stage';
 import { surf, clearOfRock } from '../world/terrain';
 import { limbs, body, BF, rootOf, solveBody, currentContacts } from '../climber/body';
-import { game, kbAim, preview, clipPreview } from '../game/state';
-import { evaluatePlacement, standingOn, walk, stopWalk, evaluateClip, placeClip } from '../game/rules';
+import { game, kbAim, preview, clipPreview, ctrl, myVerdict, moveListeners } from '../game/state';
+import { evaluatePlacement, standingOn, walk, stopWalk, evaluateClip, placeClip, select } from '../game/rules';
 import { cam } from './camera';
-import { rockHit, showPreview, placeAt } from './pointer';
+import { rockHit, wallHit, showPreview, placeAt } from './pointer';
 import type { LimbId } from '../types';
 
 const held = { up: false, down: false, left: false, right: false, fine: false };
@@ -87,10 +87,15 @@ function steer(id: LimbId, tx: number, ty: number) {
   const wx = kbAim.x, wy = kbAim.y;
   followAim(id);
   kbAim.x = kbAim.lx; kbAim.y = kbAim.ly;
-  const s = aimScreen();
-  const hit = rockHit(s.x, s.y);
-  preview.live = false;
-  if (hit) { showPreview(hit, evaluatePlacement(id, hit)); preview.live = true; }
+  // collaborative Feet person: the spot is looked up straight on the wall (as the Hands device does) and its white/red
+  // comes from the Hands device, which decides for the real climber; everyone else decides here
+  const hit = ctrl.mirror ? wallHit(kbAim.x, kbAim.y) : (() => { const s = aimScreen(); return rockHit(s.x, s.y); })();
+  preview.live = false; preview.pending = false;
+  if (hit) {
+    if (ctrl.mirror) { const fresh = myVerdict.limb === id && performance.now() - myVerdict.at < 700; showPreview(hit, { ok: fresh && myVerdict.ok, why: fresh ? myVerdict.why : '' }); preview.pending = !fresh; }
+    else showPreview(hit, evaluatePlacement(id, hit));
+    preview.live = true;
+  }
   aimPoint(id, kbAim.lx, kbAim.ly, kbAim.p);
   return Math.hypot(kbAim.lx - wx, kbAim.ly - wy) < 0.01;
 }
@@ -109,6 +114,8 @@ export const isLifted = (id: LimbId) => kbAim.active && kbAim.limb === id && !li
 /** Grab / stand on whatever is under the lifted limb (exactly what the marker shows). */
 export function placeLifted(id: LimbId) {
   if (!isLifted(id)) return;
+  // collaborative Feet person: ask the Hands device to place the foot here (it checks it on the real climber)
+  if (ctrl.mirror && (id === 'lf' || id === 'rf')) { for (const f of moveListeners) f(id, kbAim.x, kbAim.y); select(null); return; }
   const s = aimScreen();
   placeAt(id, s.x, s.y);
 }
