@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f6d2ae">
+<link rel="icon" href="data:,">
+<title>Rockclimber</title>
+<meta name="claude:search" content="A 3D low-poly rock climbing game built with three.js. The player taps a hand or foot, then taps the rock to place it, climbing a tall orange rock spire with grip fatigue, balance, rope falls and ledges. Flat-shaded scenery with pine trees and mountains, playable on desktop and mobile. Also known as a bouldering or climbing simulator.">
+<meta name="description" content="A low-poly rock climbing game for desktop and mobile browsers. Place each hand and foot yourself and climb to the summit.">
+  <script type="module" crossorigin src="./assets/index-DX8DBTz8.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BTSg_xnR.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="vignette"></div>
+<div id="hud">
+  <div id="topbar">
+    <div class="leftcol">
+      <div class="panel" id="stats">
+        <div class="lbl">HEIGHT</div>
+        <div id="height">0.0<span>m</span></div>
+        <div class="sub"><span id="movesTxt">0 moves</span> · <span id="fallsTxt">0 falls</span></div>
+      </div>
+      <div class="panel" id="timerBox">
+        <div class="lbl">⏱ TIME</div>
+        <div id="timer">0:00.0</div>
+      </div>
+      <button id="mySpotBadge" class="panel" style="display:none" title="Your climber and limbs (tap to see everyone's)"></button>
+    </div>
+    <div class="rightcol">
+      <div class="btns">
+        <button id="btnFocus" class="touch-btn" title="Full screen: hide the controls">⛶</button>
+        <button id="btnCam" title="Recenter camera (R)">◎</button>
+        <button id="btnHelp" title="How to play (H)">?</button>
+        <button id="btnRestart" title="Restart climb">↺</button>
+      </div>
+      <button id="btnRoom" title="Climb with friends"><span class="ri">👥</span><span id="roomBtnTxt">Create Room</span><i id="roomCount"></i></button>
+      <div id="roomList" class="panel" style="display:none"><div class="rlh">Climbers <span>watch</span></div><div id="roomListRows"></div></div>
+    </div>
+  </div>
+  <div id="progress">
+    <div id="progTop">⚑</div>
+    <div id="progTrack"><div id="progFill"></div><div class="mark" id="mk1"></div><div class="mark" id="mk2"></div><div id="progDot"></div></div>
+  </div>
+  <div id="watchBanner" class="panel" style="display:none"></div>
+  <div id="hint">Tap a hand or foot to select it</div>
+  <div id="bottom">
+    <div class="panel" id="grips">
+      <div class="grip"><span>L grip</span><div class="bar"><i id="gL"></i></div></div>
+      <div class="grip"><span>R grip</span><div class="bar"><i id="gR"></i></div></div>
+      <button id="btnChalk" title="Chalk up (C)">Chalk up · <b id="chalkN">3</b><kbd>C</kbd></button>
+      <div class="row2">
+        <button id="btnLetGo" title="Take the selected hand off to shake out (X)" disabled>Let go<kbd>X</kbd></button>
+        <button id="btnClip" title="Place a clip (B)"><span id="clipTxt">Clip bolt</span><kbd>B</kbd></button>
+      </div>
+    </div>
+    <div id="limbPad">
+      <button data-l="lh">L HAND<small>Q</small></button>
+      <button data-l="rh">R HAND<small>E</small></button>
+      <button data-l="lf">L FOOT<small>A</small></button>
+      <button data-l="rf">R FOOT<small>D</small></button>
+    </div>
+  </div>
+  <button id="btnUnfocus" title="Show the controls" aria-label="Show the controls">⛶</button>
+  <div id="toast"></div>
+</div>
+<div id="fade"></div>
+
+<div id="title" class="overlay">
+  <div class="card howto">
+    <h1>ROCKCLIMBER</h1>
+    <h2><svg class="flag" viewBox="0 0 12 14" aria-hidden="true"><path d="M2 1v13" stroke="#fff" stroke-width="1.6"/><path d="M3 1h8l-2 3 2 3H3z" fill="#ff9a3c"/></svg> Climb 24 m to the summit</h2>
+
+    <!-- shared pieces for the pictures -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <g id="rk"><rect width="120" height="72" rx="10" fill="#b9582a"/><path d="M0 10Q0 0 10 0H74L38 44Z" fill="#c8692f"/><path d="M120 62Q120 72 110 72H48L92 26Z" fill="#a44a1f"/><path d="M74 0L92 26 38 44Z" fill="#bf5f2b"/></g>
+        <g id="jug"><path d="M-8 1Q-8-4 0-4Q8-4 8 1L5 4H-5Z" fill="#d48140"/><path d="M-8 1Q-8-4 0-4Q8-4 8 1Z" fill="#f2b887"/></g>
+        <g id="dark"><path d="M-7-1L6-4 7 2-5 5Z" fill="#4a1e0c"/><path d="M-7-1L6-4 7-1Z" fill="#6f2d12"/></g>
+      </defs>
+    </svg>
+
+    <div class="tiles">
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Tap a hand or foot on the climber to select it">
+          <use href="#rk"/>
+          <use href="#jug" x="44" y="13"/><use href="#jug" x="76" y="13"/><use href="#jug" x="50" y="64"/><use href="#jug" x="70" y="64"/>
+          <g class="fig"><circle cx="60" cy="19" r="5.5"/><path d="M60 24V42M60 27L48 18 44 11M60 27L72 18 76 11M60 42L52 52 50 61M60 42L68 52 70 61"/></g>
+          <circle class="sel pulse" cx="76" cy="11" r="6.5"/>
+          <text x="86" y="34" font-size="15">👆</text>
+        </svg>
+        <figcaption><span class="touch-only"><b>Tap</b> a hand or foot</span><span class="key-only"><b>Q E A D</b> pick a hand or foot</span></figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Move the selected hand to a new hold inside its reach; holds outside the reach circle can't be reached">
+          <use href="#rk"/>
+          <circle cx="50" cy="32" r="28" fill="rgba(255,255,255,.1)" stroke="#fff" stroke-opacity=".6" stroke-dasharray="3 3"/>
+          <use href="#jug" x="36" y="17"/><use href="#jug" x="43" y="66"/><use href="#jug" x="58" y="66"/>
+          <use href="#jug" x="75" y="44"/><use href="#jug" x="69" y="15"/>
+          <g opacity=".6"><use href="#jug" x="106" y="15"/></g>
+          <path d="M100 7l12 12M112 7l-12 12" class="no" stroke-width="2.5"/>
+          <path d="M50 32L63 40 75 42" fill="none" stroke="#1d1a1f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".45"/>
+          <circle cx="75" cy="42" r="6" fill="none" stroke="#ffe066" stroke-width="2" stroke-dasharray="2.5 2.5" opacity=".8"/>
+          <g class="fig"><circle cx="50" cy="23" r="5.5"/><path d="M50 28V46M50 31L40 24 36 16M50 46L44 56 43 63M50 46L57 56 58 63M50 31L61 27 69 14"/></g>
+          <path d="M82 40Q90 28 76 16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M73 21l3-6 6 2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle class="sel pulse" cx="69" cy="14" r="6"/>
+        </svg>
+        <figcaption><b>Move</b> it to a hold within reach</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="A white marker means the limb can grab there, red means it can't">
+          <use href="#rk"/>
+          <use href="#jug" x="34" y="34"/>
+          <circle cx="34" cy="33" r="10" fill="none" stroke="#fff" stroke-width="3.5"/><circle cx="34" cy="33" r="3" fill="#fff"/>
+          <circle cx="86" cy="33" r="10" fill="none" stroke="#ff3b30" stroke-width="3.5"/><circle cx="86" cy="33" r="3" fill="#ff3b30"/>
+          <path d="M28 57l4 4 8-8" class="ok"/>
+          <path d="M81 53l10 9M91 53l-10 9" class="no"/>
+        </svg>
+        <figcaption><b>White</b> grab · <b class="r">red</b> can't</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Holds with a pale top take a hand or a foot; dark holds are for hands only">
+          <use href="#rk"/>
+          <path d="M60 8V64" stroke="#fff" stroke-opacity=".25" stroke-dasharray="3 3"/>
+          <g transform="translate(30 46) scale(2)"><use href="#jug"/></g>
+          <g transform="translate(90 46) scale(2)"><use href="#dark"/></g>
+          <text x="30" y="26" font-size="14" text-anchor="middle">🖐️🦶</text>
+          <text x="90" y="26" font-size="14" text-anchor="middle">🖐️<tspan opacity=".35">🦶</tspan></text>
+          <path d="M98 14l14 14" class="no" stroke-width="2.5"/>
+        </svg>
+        <figcaption><b>Pale top</b> hand or foot · <b>dark</b> hands only</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Always keep at least one hand on the rock, or you fall">
+          <use href="#rk"/>
+          <use href="#jug" x="42" y="12"/>
+          <g class="fig"><circle cx="25" cy="27" r="5"/><path d="M30 32V48M30 34L42 13M30 34L22 42M30 48L24 60M30 48L36 60"/></g>
+          <circle cx="42" cy="12" r="6" fill="none" stroke="#5be39a" stroke-width="2.5"/>
+          <g class="fig" transform="rotate(28 90 40)"><circle cx="90" cy="27" r="5"/><path d="M90 32V48M90 35L80 30M90 35L100 30M90 48L84 60M90 48L96 60"/></g>
+          <path d="M74 18v8M106 22v8M80 10v6" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M44 62l4 4 8-8" class="ok"/><path d="M100 57l9 9M109 57l-9 9" class="no"/>
+        </svg>
+        <figcaption><b>Keep a hand on</b> the rock</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Feet below your hips take weight off your arms and save your grip. Chalk up to recover.">
+          <use href="#rk"/>
+          <use href="#jug" x="30" y="9"/><use href="#jug" x="52" y="9"/><use href="#jug" x="33" y="63"/><use href="#jug" x="49" y="63"/>
+          <g class="fig"><circle cx="41" cy="18" r="5"/><path d="M41 23V40M41 26L30 9M41 26L52 9M41 40L33 62M41 40L49 62"/></g>
+          <rect x="74" y="10" width="34" height="7" rx="3.5" fill="rgba(0,0,0,.35)"/><rect x="74" y="10" width="28" height="7" rx="3.5" fill="#5be39a"/>
+          <text x="91" y="30" font-size="8" fill="#fff" text-anchor="middle" opacity=".85">GRIP</text>
+          <path d="M82 40h18l-2 22H84z" fill="#f4efe6"/><path d="M82 40h18v4H82z" fill="#2b2b33"/><circle cx="91" cy="52" r="3" fill="#d9d2c4"/>
+        </svg>
+        <figcaption><b>Feet</b> save your grip · <b>chalk</b> helps</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Ledges are checkpoints. Each has a gap in the middle to climb through.">
+          <use href="#rk"/>
+          <path d="M6 40H50L46 48H8Z" fill="#d48140"/><path d="M6 40H50L48 36H8Z" fill="#f2b887"/>
+          <path d="M70 40H114L112 48H74Z" fill="#d48140"/><path d="M70 40H114L112 36H72Z" fill="#f2b887"/>
+          <path d="M24 36V16" stroke="#fff" stroke-width="2"/><path d="M25 16h14l-4 5 4 5H25z" fill="#5be39a"/>
+          <path d="M60 64V22" stroke="#fff" stroke-width="2" stroke-dasharray="3 3" opacity=".75"/><path d="M54 26l6-8 6 8" fill="none" stroke="#fff" stroke-width="2" opacity=".75"/>
+        </svg>
+        <figcaption><b>Ledges</b> are checkpoints</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 120 72" role="img" aria-label="Place a clip so the rope catches your falls. One clip every 2 minutes.">
+          <use href="#rk"/>
+          <circle cx="42" cy="22" r="4" fill="#9aa0a6" stroke="#5f6469" stroke-width="1.5"/>
+          <rect x="39" y="26" width="6" height="14" rx="3" fill="#ffb02e"/>
+          <path d="M42 40c0 4 0 5 0 5" stroke="#9aa0a6" stroke-width="3"/>
+          <path d="M42 45C40 60 28 66 10 72M42 45C48 55 66 58 78 72" fill="none" stroke="#2fd1c5" stroke-width="2.5"/>
+          <circle cx="42" cy="22" r="10" fill="none" stroke="#4fd8ff" stroke-width="2.5" class="pulse"/>
+          <rect x="72" y="12" width="38" height="20" rx="10" fill="rgba(0,0,0,.45)"/>
+          <text x="91" y="26" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">⏱ 2:00</text>
+        </svg>
+        <figcaption><b>Clip</b> the rope · 1 per 2 min</figcaption>
+      </figure>
+    </div>
+
+    <div class="keys">
+      <div class="krow">
+        <span><kbd>Q</kbd> Left hand</span>
+        <span><kbd>E</kbd> Right hand</span>
+        <span><kbd>A</kbd> Left foot</span>
+        <span><kbd>D</kbd> Right foot</span>
+        <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Move</span>
+      </div>
+      <div class="krow">
+        <span><kbd>Enter</kbd> Grab</span>
+        <span><kbd>Esc</kbd> Put back</span>
+        <span><kbd>B</kbd> Clip</span>
+        <span><kbd>C</kbd> Chalk</span>
+        <span><kbd>X</kbd> Shake out</span>
+        <span><kbd>+</kbd><kbd>−</kbd> Zoom</span>
+      </div>
+    </div>
+    <button class="big" id="btnStart">Start climbing</button>
+  </div>
+</div>
+
+<div id="roomPanel" class="overlay hidden">
+  <div class="card room">
+    <button class="x" id="roomClose" aria-label="Close">✕</button>
+    <h1 id="roomTitle">👥 Climb together</h1>
+    <p class="lead" id="roomLead">Climb with friends on a wider rock, one lane per climber.</p>
+    <div id="roomOff">
+      <label class="field"><span>Room name</span><input id="roomNameIn" maxlength="24" placeholder="e.g. Saturday crew" autocomplete="off" enterkeyhint="done"></label>
+      <button class="big" id="btnCreateRoom">Create a room</button>
+      <div class="or"><span>or join with a code</span></div>
+      <div class="joinrow"><input id="roomCodeIn" placeholder="CODE" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go"><button id="btnJoinRoom">Join</button></div>
+    </div>
+    <div id="roomModes" style="display:none">
+      <div class="mhead">Choose how to play</div>
+      <div class="modecard" data-mode="competitive">
+        <button class="mpick" data-mode="competitive"><span class="mi">🏁</span><span class="mt"><b>Competitive</b><span>Race to the top, each on your own rope</span></span></button>
+        <button class="mhelp" aria-label="How competitive mode works" aria-expanded="false">ⓘ</button>
+        <div class="mmore">Up to <b>4 climbers</b>, one per lane. Everyone has their own rope and clips, and a fall only affects you. The first to the top wins; the summit card shows everyone's place.</div>
+      </div>
+      <div class="modecard" data-mode="collab">
+        <button class="mpick" data-mode="collab"><span class="mi">🤝</span><span class="mt"><b>Collaborative</b><span>Two people share each climber: hands and feet</span></span></button>
+        <button class="mhelp" aria-label="How collaborative mode works" aria-expanded="false">ⓘ</button>
+        <div class="mmore">Up to <b>8 people</b> sharing up to <b>4 climbers</b>. Each climber needs two people: the <b>Hands</b> (Q / E, clips, chalk) and the <b>Feet</b> (A / D). Pick your climber and role when you join; a climber only moves once both are there. Each climber has its own rope.</div>
+      </div>
+      <button class="back" id="btnModeBack">← Back</button>
+    </div>
+    <div id="roomBusy" class="busy">Connecting…</div>
+    <div id="roomOn">
+      <div class="codebox"><span>ROOM CODE</span><b id="roomCode">-----</b><button id="btnCopyCode">Copy</button></div>
+      <div class="linkrow"><input id="roomLink" readonly aria-label="Room link"><button id="btnCopyLink">Copy link</button></div>
+      <button id="btnShareRoom" class="share">Share link…</button>
+      <div class="modeline"><span id="roomModeTxt"></span><button id="btnChangeSpot" class="spotbtn">Selections</button></div>
+      <div class="plhead"><span>In this room</span><span id="roomCountTxt"></span></div>
+      <div class="plist" id="roomPlayers"></div>
+      <button id="btnLeaveRoom" class="leave">Leave room</button>
+    </div>
+    <div id="roomErr" class="err"></div>
+  </div>
+</div>
+
+<div id="spotPanel" class="overlay hidden">
+  <div class="card room spots">
+    <button class="x" id="spotClose" aria-label="Close">✕</button>
+    <!-- step 1: which climber -->
+    <div id="spotStep1">
+      <h1>🧗 Choose your climber</h1>
+      <p class="lead">Two people share each climber: one on the hands, one on the feet.</p>
+      <div id="spotClimbers"></div>
+    </div>
+    <!-- step 2: hands or feet -->
+    <div id="spotStep2" style="display:none">
+      <h1 id="spotRoleTitle">Choose your limbs</h1>
+      <p class="lead">Your choice is final once you confirm.</p>
+      <div id="spotRoles"></div>
+      <div class="sactions"><button class="back" id="spotBack">← Back</button><button class="big" id="spotConfirm" disabled>Confirm</button></div>
+    </div>
+    <!-- after confirming: everyone's selections (read only) -->
+    <div id="spotView" style="display:none">
+      <h1>🤝 Selections</h1>
+      <p class="lead" id="spotViewLead"></p>
+      <div id="spotTable"></div>
+      <button class="switchbtn" id="spotSwitch"></button>
+      <button class="big" id="spotViewDone">OK</button>
+    </div>
+  </div>
+</div>
+
+<div id="swapAsk" class="overlay hidden">
+  <div class="card room spots">
+    <h1>🔄 Swap limbs?</h1>
+    <p class="lead" id="swapAskText"></p>
+    <div class="sactions"><button class="back" id="swapNo">Keep mine</button><button class="big" id="swapYes">Swap</button></div>
+  </div>
+</div>
+
+<div id="restartAsk" class="overlay hidden">
+  <div class="card room spots">
+    <h1>↺ Restart the climb?</h1>
+    <p class="lead">Your partner wants to restart the climb from the ground.</p>
+    <div class="sactions"><button class="back" id="restartNo">Keep climbing</button><button class="big" id="restartYes">Restart</button></div>
+  </div>
+</div>
+
+<div id="win" class="overlay celebrate hidden">
+  <div class="card" style="text-align:center">
+    <h1 id="winTitle">Congratulations!</h1>
+    <h2 id="winSub">You reached the top of the climb</h2>
+    <div id="winRoom" style="display:none"></div>
+    <div class="winstats">
+      <div><b id="wTime">0:00</b><span>TIME</span></div>
+      <div><b id="wMoves">0</b><span>MOVES</span></div>
+      <div><b id="wFalls">0</b><span>FALLS</span></div>
+    </div>
+    <button class="big" id="btnAgain">Climb again</button>
+  </div>
+</div>
+
+</body>
+</html>
