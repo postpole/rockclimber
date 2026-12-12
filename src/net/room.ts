@@ -72,7 +72,7 @@ type FromServer =
   | { t: 'refused'; why: string }
   | { t: 'error'; why: 'no-room' | 'full' | 'busy' };
 
-interface Remote { info: PlayerInfo; model: ClimberModel; target: number[] | null; cur: Pose; grip: number; label: THREE.Sprite; snap: Snap | null; prev: number[]; recvAt: number; gap: number }
+interface Remote { info: PlayerInfo; model: ClimberModel; target: number[] | null; cur: Pose; grip: number; label: THREE.Sprite; snap: Snap | null }
 
 export type RoomStatus = 'off' | 'connecting' | 'in';
 export const room = {
@@ -400,13 +400,17 @@ function onDirect(from: string, m: Direct) {
   } else if (m.t === 'aim' && !ctrl.mirror) {
     // your Feet partner's selection and the foot they're steering (it follows their pointer on your climber; expires)
     partnerSel.limb = m.sel;
-    if (m.limb && Array.isArray(m.p) && m.p.length === 3) { remoteAim.limb = m.limb; remoteAim.p.set(m.p[0] / 1000, m.p[1] / 1000, m.p[2] / 1000); remoteAim.until = performance.now() + 400; }
-    else remoteAim.limb = null;
+    if (m.limb && Array.isArray(m.p) && m.p.length === 3) {
+      const fresh = remoteAim.limb !== m.limb || performance.now() > remoteAim.until; // a new steer starts where it is
+      remoteAim.limb = m.limb; remoteAim.target.set(m.p[0] / 1000, m.p[1] / 1000, m.p[2] / 1000); remoteAim.until = performance.now() + 400;
+      if (fresh) remoteAim.p.copy(remoteAim.target);
+    } else remoteAim.limb = null;
   } else if (m.t === 'ov' && ctrl.mirror) {
     // what's drawn over the climber, from the Hands device: the same on both screens
     partnerSel.limb = m.sel;
+    // the Hands person's marker glides to each new spot (like their climber) instead of jumping with every update
+    if (m.m) { partnerMarker.target.set(m.m[0] / 1000, m.m[1] / 1000, m.m[2] / 1000); partnerMarker.ok = m.m[3] === 1; if (!partnerMarker.live) partnerMarker.point.copy(partnerMarker.target); partnerMarker.glide = true; }
     partnerMarker.live = !!m.m;
-    if (m.m) { partnerMarker.point.set(m.m[0] / 1000, m.m[1] / 1000, m.m[2] / 1000); partnerMarker.ok = m.m[3] === 1; }
     if (m.v) { myVerdict.limb = m.v.limb; myVerdict.ok = m.v.ok; myVerdict.why = m.v.why; myVerdict.at = performance.now(); }
     clipShared.live = !!m.cp;
     if (m.cp) { clipShared.point.set(m.cp[0] / 1000, m.cp[1] / 1000, m.cp[2] / 1000); clipShared.ok = m.cp[3] === 1; }
@@ -435,7 +439,7 @@ function addRemote(info: PlayerInfo) {
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
   label.renderOrder = 30; label.visible = false;
   scene.add(label);
-  const r: Remote = { info: { ...info }, model, target: null, cur, grip: 0, label, snap: null, prev: new Array(POSE_KEYS.length * 3).fill(0), recvAt: 0, gap: 1 / ROOM.sendHz };
+  const r: Remote = { info: { ...info }, model, target: null, cur, grip: 0, label, snap: null };
   room.remotes.set(info.id, r);
   drawLabel(r);
   changed();
@@ -513,12 +517,7 @@ function updateRemote(id: string, s: Snap) {
   const r = room.remotes.get(id);
   if (!r || !Array.isArray(s.p) || s.p.length !== POSE_KEYS.length * 3) return;
   const first = !r.target;
-  // remember the previous pose and the time between updates, to predict where the climber is going in between
-  const now = performance.now() / 1000;
-  if (r.target) { for (let i = 0; i < r.prev.length; i++) r.prev[i] = r.target[i]; r.gap = Math.min(0.25, Math.max(1 / 60, now - r.recvAt)); }
-  r.recvAt = now;
   r.target = s.p; r.grip = s.g; r.snap = s;
-  if (first) for (let i = 0; i < r.prev.length; i++) r.prev[i] = s.p[i];
   if (first) { POSE_KEYS.forEach((k, i) => r.cur[k].set(s.p[i * 3] / 1000, s.p[i * 3 + 1] / 1000, s.p[i * 3 + 2] / 1000)); r.model.group.visible = r.label.visible = true; }
   if (s.m === 'topout' && r.info.mode !== 'topout') {
     const mineRunner = ctrl.mirror && id === partnerId();
@@ -600,8 +599,9 @@ function judgePartnerAim() {
   const hit = wallHit(remoteAim.p.x, remoteAim.p.y);
   if (!hit) { partnerMarker.live = false; return; }
   const ev = evaluatePlacement(id, hit);
-  partnerMarker.live = true; partnerMarker.ok = ev.ok; partnerMarker.why = ev.why || '';
+  partnerMarker.live = true; partnerMarker.ok = ev.ok; partnerMarker.why = ev.why || ''; partnerMarker.glide = false; // already smooth here
   partnerMarker.point.copy(hit.point).addScaledVector(surfNormal(hit.point.x, hit.point.y, _n), 0.03);
+  partnerMarker.target.copy(partnerMarker.point);
 }
 const _snap: Snap = { p: new Array(POSE_KEYS.length * 3).fill(0), g: 0, h: 0, m: '', f: 0, tm: 0 };
 const _hs = [-1, -1, -1, -1], _bp = [0, 0, 0], _gr = [100, 100];
@@ -631,6 +631,8 @@ export function updateRoom(dt: number) {
     // drawn over the climber, so both screens show the same rings, markers and white/red
     if (runner && room.mode === 'collab') {
       const p = partnerId();
+      // the foot your partner steers: glide towards their latest point (evens out uneven arrival), then judge it there
+      if (remoteAim.limb) remoteAim.p.lerp(remoteAim.target, 1 - Math.exp(-dt * ROOM.smooth));
       judgePartnerAim();
       ovT += dt;
       if (p && ovT >= 1 / ROOM.collabHz) {
@@ -666,19 +668,14 @@ export function updateRoom(dt: number) {
     const p = ctrl.mirror ? partnerId() : null, r = p ? room.remotes.get(p) : null;
     climber.visible = !ctrl.mirror || !(r && r.target);
   }
-  // other climbers glide towards their latest pose; in collaborative rooms predicted a little ahead (the way it was
-  // moving) between updates and caught up faster, so shared control looks as live as possible
-  const collab = room.mode === 'collab';
-  const k = 1 - Math.exp(-dt * (collab ? ROOM.collabSmooth : ROOM.smooth)), nowS = performance.now() / 1000;
+  // other climbers glide smoothly towards their latest pose (no guessing ahead: updates arrive unevenly over the
+  // internet, and predicting from them overshoots and jitters; this loose follow evens the arrival out)
+  const k = 1 - Math.exp(-dt * ROOM.smooth);
   sharedPose = null;
   for (const r of room.remotes.values()) {
     if (!r.target) continue;
-    const p = r.target, q = r.prev;
-    const ahead = collab ? Math.min(1, (nowS - r.recvAt) / r.gap) * 0.9 : 0;
-    for (let i = 0; i < POSE_KEYS.length; i++) {
-      const j = i * 3;
-      r.cur[POSE_KEYS[i]].lerp(_v.set((p[j] + (p[j] - q[j]) * ahead) / 1000, (p[j + 1] + (p[j + 1] - q[j + 1]) * ahead) / 1000, (p[j + 2] + (p[j + 2] - q[j + 2]) * ahead) / 1000), k);
-    }
+    const p = r.target;
+    for (let i = 0; i < POSE_KEYS.length; i++) r.cur[POSE_KEYS[i]].lerp(_v.set(p[i * 3] / 1000, p[i * 3 + 1] / 1000, p[i * 3 + 2] / 1000), k);
     const shown = ownFootOn(r);
     if (ctrl.mirror && r.info.id === partnerId()) sharedPose = shown; // your climber (as its Feet): rings drawn on it
     r.model.render(shown, null, r.info.mode === 'falling', (r.grip & 1) > 0, (r.grip & 2) > 0);

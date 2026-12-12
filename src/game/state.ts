@@ -43,7 +43,7 @@ export const ctrl = { limbs: 'all' as 'all' | 'hands' | 'feet', mirror: false, r
  * Collaborative Hands person: the foot your Feet partner is steering right now (sent ~20x a second), so it follows their
  * pointer on the climber you run, like your own hands do. Expires if their updates stop.
  */
-export const remoteAim = { limb: null as LimbId | null, p: new THREE.Vector3(), until: 0 };
+export const remoteAim = { limb: null as LimbId | null, p: new THREE.Vector3(), target: new THREE.Vector3(), until: 0 };
 
 /**
  * Collaborative rooms share one climber, run on the Hands person's device. What's drawn over it is shared too, so both
@@ -56,7 +56,7 @@ export const remoteAim = { limb: null as LimbId | null, p: new THREE.Vector3(), 
  *   teamMsg        send a message to your partner too (set by net/room.ts; climber events everyone should see)
  */
 export const partnerSel = { limb: null as LimbId | null };
-export const partnerMarker = { live: false, ok: false, point: new THREE.Vector3(), why: '' };
+export const partnerMarker = { live: false, ok: false, point: new THREE.Vector3(), target: new THREE.Vector3(), glide: false, why: '' };
 export const myVerdict = { limb: null as LimbId | null, ok: false, why: '', at: 0 };
 export const clipShared = { live: false, ok: false, point: new THREE.Vector3() };
 export const moveOrigin = { partner: false };

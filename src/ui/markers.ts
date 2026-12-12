@@ -72,6 +72,7 @@ export function updateMarkers(dt: number, t: number) {
   }
   // your collaborative partner's placement marker, with the same white/red they see
   partnerGhost.visible = show && partnerMarker.live;
+  if (partnerGhost.visible && partnerMarker.glide) partnerMarker.point.lerp(partnerMarker.target, 1 - Math.exp(-dt * 14));
   if (partnerGhost.visible) {
     partnerGhost.position.copy(partnerMarker.point); partnerGhost.lookAt(camera.position);
     partnerMat.color.set(partnerMarker.ok ? '#ffffff' : '#ff3b30');

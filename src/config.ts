@@ -66,7 +66,6 @@ export const ROOM = {
   maxPlayers: 4,
   sendHz: 12,        // pose updates per second
   collabHz: 30,      // collaborative: the runner's pose, the overlay and the Feet person's foot aim, per second
-  collabSmooth: 30,  // collaborative: how quickly the shared climber catches up (predicted ahead between updates)
   smooth: 14,        // how quickly other climbers catch up with their latest pose
   codeLength: 5,
   /**
