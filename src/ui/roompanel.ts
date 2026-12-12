@@ -19,8 +19,18 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt
 const show = (id: string, on: boolean) => { $(id).style.display = on ? '' : 'none'; };
 const maxPeople = () => (room.mode === 'collab' ? ROOM.lanes * 2 : ROOM.maxPlayers);
 
-async function copy(text: string, what: string) {
-  try { await navigator.clipboard.writeText(text); toast(`${what} copied`, 'good'); }
+const copyTimers = new Map<HTMLElement, number>();
+/** Copy, and show it on the button: "Copied ✓" for 3 seconds, then back to its label. */
+async function copy(text: string, what: string, btn?: HTMLElement) {
+  try {
+    await navigator.clipboard.writeText(text); toast(`${what} copied`, 'good');
+    if (btn) {
+      const label = btn.dataset.label || btn.textContent || ''; btn.dataset.label = label;
+      btn.textContent = 'Copied ✓'; btn.classList.add('copied');
+      clearTimeout(copyTimers.get(btn));
+      copyTimers.set(btn, window.setTimeout(() => { btn.textContent = label; btn.classList.remove('copied'); }, 3000));
+    }
+  }
   catch { // older browsers / no permission: select the text so the player can copy it
     const el = $('roomLink') as HTMLInputElement; el.value = text; el.select(); toast('Press Ctrl+C / ⌘C to copy');
   }
@@ -230,8 +240,8 @@ export function setupRoomPanel() {
   $('btnJoinRoom').addEventListener('click', join);
   codeIn.addEventListener('input', () => { codeIn.value = normalizeCode(codeIn.value); });
   codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
-  $('btnCopyCode').addEventListener('click', () => copy(room.code, 'Room code'));
-  $('btnCopyLink').addEventListener('click', () => copy(roomLink(), 'Link'));
+  $('btnCopyCode').addEventListener('click', () => copy(room.code, 'Room code', $('btnCopyCode')));
+  $('btnCopyLink').addEventListener('click', () => copy(roomLink(), 'Link', $('btnCopyLink')));
   const share = $('btnShareRoom');
   if (!navigator.share) share.style.display = 'none';
   share.addEventListener('click', () => { navigator.share?.({ title: 'Rockclimber', text: `Climb with me! Room ${room.code}`, url: roomLink() }).catch(() => {}); });

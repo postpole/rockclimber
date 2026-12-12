@@ -56,6 +56,8 @@ export const remoteAim = { limb: null as LimbId | null, p: new THREE.Vector3(), 
  *   teamMsg        send a message to your partner too (set by net/room.ts; climber events everyone should see)
  */
 export const partnerSel = { limb: null as LimbId | null };
+/** Feet person: the shared climber's pose as drawn on your screen (null otherwise); your steering is limited by its reach. */
+export const sharedView = { pose: null as Record<string, THREE.Vector3> | null };
 export const partnerMarker = { live: false, ok: false, point: new THREE.Vector3(), target: new THREE.Vector3(), glide: false, why: '' };
 export const myVerdict = { limb: null as LimbId | null, ok: false, why: '', at: 0 };
 export const clipShared = { live: false, ok: false, point: new THREE.Vector3() };

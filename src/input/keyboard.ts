@@ -16,11 +16,11 @@
  */
 import * as THREE from 'three';
 import { clamp } from '../core/math';
-import { SUMMIT, KEYAIM } from '../config';
+import { SUMMIT, KEYAIM, CL } from '../config';
 import { camera } from '../render/stage';
 import { surf, clearOfRock } from '../world/terrain';
 import { limbs, body, BF, rootOf, solveBody, currentContacts } from '../climber/body';
-import { game, kbAim, preview, clipPreview, ctrl, myVerdict, moveListeners } from '../game/state';
+import { game, kbAim, preview, clipPreview, ctrl, myVerdict, moveListeners, sharedView } from '../game/state';
 import { evaluatePlacement, standingOn, walk, stopWalk, evaluateClip, placeClip, select } from '../game/rules';
 import { cam } from './camera';
 import { rockHit, wallHit, showPreview, placeAt } from './pointer';
@@ -49,7 +49,12 @@ function aimPoint(id: LimbId, x: number, y: number, out: THREE.Vector3) {
 function reachable(id: LimbId, x: number, y: number) {
   const c = currentContacts(id);
   c[id] = aimPoint(id, x, y, _q);
-  return solveBody(c, body.P).ok;
+  if (!solveBody(c, body.P).ok) return false;
+  // collaborative Feet person: also within reach of the leg that's actually drawn (the shared climber's, from its
+  // hip), so the pointer, the marker, the ring and the drawn foot all stop together at full stretch, as in solo play
+  const sp = ctrl.mirror && (id === 'lf' || id === 'rf') ? sharedView.pose : null;
+  if (sp) { const hip = id === 'lf' ? sp.lHip : sp.rHip; if (hip && hip.distanceTo(_q) > CL.TH + CL.SH - 0.02) return false; }
+  return true;
 }
 
 /**

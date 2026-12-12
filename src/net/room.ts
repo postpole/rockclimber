@@ -24,7 +24,7 @@ import { ROOM, ROUTE, ROUTE_LEVEL, LANES, LEDGES, SUMMIT, CL } from '../config';
 import { pose, POSE_KEYS, limbs, LIMB_IDS, contactPos, ik, type Pose } from '../climber/body';
 import { clearOfRock } from '../world/terrain';
 import { createClimberModel, harnessPt, climber, type ClimberModel } from '../climber/model';
-import { game, team, view, ctrl, moveListeners, kbAim, remoteAim, preview, clipPreview, partnerSel, partnerMarker, myVerdict, clipShared, moveOrigin, teamMsg } from '../game/state';
+import { game, team, view, ctrl, moveListeners, kbAim, remoteAim, preview, clipPreview, partnerSel, partnerMarker, myVerdict, clipShared, moveOrigin, teamMsg, sharedView } from '../game/state';
 import { standOn, standingOn, resetGame, evaluatePlacement, tryMove, select, mayMove } from '../game/rules';
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { holds } from '../world/holds';
@@ -683,6 +683,7 @@ export function updateRoom(dt: number) {
     // your own climber (you're its Feet) doesn't need a name tag
     r.label.visible = !(ctrl.mirror && r.info.id === partnerId());
   }
+  sharedView.pose = sharedPose;
   listT += dt;
   if (listDirty && listT > 0.5) { listT = 0; listDirty = false; changed(); } // refresh the player list (heights) twice a second
 }

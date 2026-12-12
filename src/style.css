@@ -269,3 +269,4 @@
   .spots .switchbtn:hover{background:rgba(255,190,60,.24)}
   #watchBanner button{flex:none}
   #mySpotBadge span{white-space:nowrap}
+  .room button.copied{border-color:rgba(91,227,154,.7);background:rgba(91,227,154,.2);color:#d8ffe6}
