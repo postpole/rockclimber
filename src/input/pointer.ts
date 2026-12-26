@@ -26,7 +26,7 @@ import { steerLimbTo, placeLifted, isLifted, typing } from './keyboard';
 import { pickMobileRing } from '../ui/markers';
 import { sharedClimberPose } from '../net/room';
 import { watchSlot } from '../ui/roompanel';
-import { markIntroSeen } from '../game/save';
+import { markIntroSeen, restoreProgress, seenIntro, seenMobileIntro } from '../game/save';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
 
@@ -294,8 +294,14 @@ export function setupInput() {
   $('btnRestart').addEventListener('click', () => { if (game.state === 'title' || restartGate.ask?.()) return; startClimb(); toast('New attempt', 'good'); });
   $('btnStart').addEventListener('click', () => {
     $('title').classList.add('hidden');
-    markIntroSeen(mobileControls.matches); // from now on a reload goes straight into the game
-    if (game.state === 'title') { startClimb(); cam.pos.set(0, 3, 9); }
+    const mobile = mobileControls.matches;
+    const resumeSavedClimb = mobile && seenIntro() && !seenMobileIntro();
+    markIntroSeen(mobile);
+    if (game.state === 'title') {
+      startClimb();
+      cam.pos.set(0, 3, 9);
+      if (resumeSavedClimb && restoreProgress()) toast('Welcome back! Carry on from where you left off', 'good');
+    }
   });
   $('btnAgain').addEventListener('click', () => { if (restartGate.ask?.()) return; startClimb(); });
 

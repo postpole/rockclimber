@@ -55,9 +55,9 @@ if (seenIntro()) {
     document.getElementById('btnStart')!.textContent = 'Resume';
   } else {
     document.getElementById('title')!.classList.add('hidden');
+    game.state = 'climb';
+    if (restoreProgress()) setTimeout(() => toast('Welcome back! Carry on from where you left off', 'good'), 300);
   }
-  game.state = 'climb';
-  if (restoreProgress()) setTimeout(() => toast('Welcome back! Carry on from where you left off', 'good'), 300);
 }
 addEventListener('pagehide', saveNow);
 buildClimbPose(body.P, currentContacts());
