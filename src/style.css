@@ -219,29 +219,24 @@
   /* Mobile full screen */
   .touch-btn{display:none}
   @media (hover: none) and (pointer: coarse){ .btns .touch-btn{display:block} }
-  #btnUnfocus,#btnFocusStats{display:none;position:fixed;right:max(12px,env(safe-area-inset-right));width:44px;height:44px;border-radius:12px;background:var(--panel);border:1px solid rgba(255,255,255,.25);font-size:20px;z-index:3;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-  #btnUnfocus{top:max(12px,env(safe-area-inset-top))}
-  #btnFocusStats{top:50%;transform:translateY(-50%);align-items:center;justify-content:center}
+  #btnUnfocus,#btnFocusStats{display:none;width:44px;height:44px;border-radius:12px;font-size:20px}
+  #btnFocusStats{align-items:center;justify-content:center}
   #btnFocusStats svg{transition:transform .18s}
   #btnFocusStats[aria-expanded=true] svg{transform:rotate(180deg)}
   body.focus #btnUnfocus{display:block}
   body.focus #btnFocusStats{display:flex}
-  body.focus #progress{right:auto;left:max(14px,env(safe-area-inset-left))}
-  body.focus :is(#mySpotBadge,#watchBanner,.rightcol > :not(#btnLevels)){display:none!important}
+  body.focus :is(#mySpotBadge,#watchBanner,.rightcol > :not(#btnLevels,#btnUnfocus)){display:none!important}
   body.focus #limbPad{visibility:hidden}
-  body.focus #btnLevels{position:fixed;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left))}
-  body.focus #climbStats{position:fixed;right:calc(max(12px,env(safe-area-inset-right)) + 52px);top:50%;transform:translate(8px,-50%);align-items:flex-end;visibility:hidden;opacity:0;transition:transform .18s,opacity .18s,visibility .18s}
-  body.focus.focus-stats #climbStats{transform:translate(0,-50%);visibility:visible;opacity:1}
+  body.focus:not(.focus-stats) #climbStats{display:none}
   @media (hover:none) and (pointer:coarse){
     #playMessages{display:flex;flex-direction:column;align-items:center;gap:6px;width:min(100%,460px);margin:10px auto 0}
     #playMessages :is(#hint,#toast){position:static;max-width:100%;transform:none;white-space:normal;overflow-wrap:anywhere}
     #playMessages #hint{font-size:12.5px}
     #playMessages #hint:empty{display:none}
     #playMessages #toast{font-size:15px}
-    body.focus #playMessages{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:50%;transform:translateX(-50%);width:min(calc(100% - 36px),460px);margin:0}
   }
   @media (hover:none) and (pointer:coarse) and (min-width:650px) and (max-height:540px){
-    #playMessages,body.focus #playMessages{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(calc(100% - 416px - 2 * max(12px,env(safe-area-inset-left),env(safe-area-inset-right))),460px);margin:0}
+    #playMessages{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(calc(100% - 416px - 2 * max(12px,env(safe-area-inset-left),env(safe-area-inset-right))),460px);margin:0}
   }
 
   /* Full-screen tour highlights the live game and the controls named by each step. */
@@ -259,9 +254,8 @@
   #focusTourNext{min-height:44px;padding:8px;font-size:15px}
   #focusTour[data-step=tools] #focusTourCard{top:max(66px,env(safe-area-inset-top));transform:translateX(-50%)}
   #focusTour[data-step=levels] #focusTourCard{top:auto;bottom:max(28px,env(safe-area-inset-bottom));transform:translateX(-50%)}
-  #focusTour[data-step=stats] #focusTourCard{top:max(66px,env(safe-area-inset-top));transform:translateX(-50%)}
   @media (max-height:540px){
-    #focusTour[data-step=stats] #focusTourCard{width:min(46%,360px);top:50%;transform:translate(-50%,-50%)}
+    #focusTour[data-step=stats] #focusTourCard{width:min(46%,360px)}
   }
   body[data-focus-step=tools] :is(#btnChalk,#btnClip,#btnLetGo),
   body[data-focus-step=stats] :is(#progTrack,#btnFocusStats,#climbStats .panel),

@@ -15,6 +15,9 @@
 <div id="hud">
   <div id="topbar">
     <div class="leftcol">
+      <button id="btnFocusStats" class="panel" aria-controls="climbStats" aria-expanded="false" aria-label="Show height and time">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
       <div id="climbStats">
         <div class="panel" id="stats">
           <div class="lbl">HEIGHT</div>
@@ -36,6 +39,7 @@
         <button id="btnRestart" title="Restart climb">↺</button>
       </div>
       <button id="btnRoom" title="Climb with friends"><span class="ri">👥</span><span id="roomBtnTxt">Create Room</span><i id="roomCount"></i></button>
+      <button id="btnUnfocus" class="panel" title="Exit full screen" aria-label="Exit full screen">⛶</button>
       <button id="btnLevels" class="panel" aria-haspopup="dialog" hidden><span id="currentLevel"></span> <span aria-hidden="true">▾</span></button>
       <div id="roomList" class="panel" style="display:none"><div class="rlh">Climbers <span>watch</span></div><div id="roomListRows"></div></div>
     </div>
@@ -71,10 +75,6 @@
       <button data-l="rf">R FOOT<small>D</small></button>
     </div>
   </div>
-  <button id="btnFocusStats" class="panel" aria-controls="climbStats" aria-expanded="false" aria-label="Show height and time">
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </button>
-  <button id="btnUnfocus" title="Exit full screen" aria-label="Exit full screen">⛶</button>
 </div>
 <div id="fade"></div>
 

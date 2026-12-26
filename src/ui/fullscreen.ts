@@ -6,8 +6,8 @@ const steps = [
   { id: 'zones', title: 'Four areas, four limbs', text: 'Start a drag in one of the four areas to move that limb. The top half controls your hands and the bottom half your feet. Release when the limb reaches a hold.' },
   { id: 'release', title: 'Double-tap to let go', text: 'Double-tap the upper left to release your left hand, or the upper right to release your right hand. You need enough support from your other limbs.' },
   { id: 'tools', title: 'Tools stay within reach', text: 'Chalk up from the bottom bar. Tap Clip bolt, then tap the rock to place it. You can also tap a hand’s area once and use Let go.' },
-  { id: 'stats', title: 'Track your climb', text: 'The line on the left tracks your progress to the summit. The arrow on the right opens height and time. Tap it again to hide them.' },
-  { id: 'levels', title: 'Levels and full screen', text: 'Your current level is at the top left. Tap it to see all levels. Use the button at the top right to exit full screen.' },
+  { id: 'stats', title: 'Track your climb', text: 'The line on the right tracks your progress to the summit. The arrow at the top left shows or hides height and time.' },
+  { id: 'levels', title: 'Levels and full screen', text: 'Tap your current level at the top right to see all levels. The button above it exits full screen.' },
 ];
 
 export const isFocusMode = () => document.body.classList.contains('focus');
