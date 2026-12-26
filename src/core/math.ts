@@ -26,6 +26,7 @@ export function hash3(x: number, y: number, z: number, s: number) {
 export const X_AXIS = V(1, 0, 0);
 export const Y_AXIS = V(0, 1, 0);
 export const Z_AXIS = V(0, 0, 1);
+export const mobileControls = matchMedia('(hover: none) and (pointer: coarse)');
 export const isCoarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
 
 const _d = V();

@@ -13,6 +13,7 @@ import { game } from './state';
 import { myStance, setStance } from './rules';
 import type { Hold, LimbId, Stance } from '../types';
 
+const MOBILE_INTRO_KEY = 'rockclimber.seenMobileControls';
 const INTRO_KEY = 'rockclimber.seenIntro';
 const SAVE_KEY = 'rockclimber.progress.v1';
 const wallKey = () => `${ROUTE.seed}|${ROUTE_LEVEL}|${LANES}|${holds.length}`;
@@ -22,7 +23,11 @@ const set = (k: string, v: string | null) => { try { if (v == null) localStorage
 
 /** Has this browser seen the start screen (and pressed Start) before? */
 export const seenIntro = () => get(INTRO_KEY) === '1';
-export const markIntroSeen = () => set(INTRO_KEY, '1');
+export const seenMobileIntro = () => get(MOBILE_INTRO_KEY) === '1';
+export const markIntroSeen = (mobile: boolean) => {
+  set(INTRO_KEY, '1');
+  if (mobile) set(MOBILE_INTRO_KEY, '1');
+};
 
 type SavedStance = { h: Partial<Record<LimbId, number>>; P: [number, number, number] };
 interface Saved {

@@ -2,18 +2,18 @@
  * Touch input and keyboard shortcuts (arrow-key aiming and the limb steering itself live in keyboard.ts).
  * On a computer the game is played with the keyboard only: the mouse just works the HTML buttons and menus, and the
  * canvas ignores it (no picking, dragging, clicking, right-click or scroll zoom).
- * Touch: tap a limb to select it, then drag it (it follows your finger as far as it reaches) and let go to place it,
- * or tap a spot: the limb moves towards it and takes it if it's within reach. Tap the limb again (while it's on its
- * hold) to deselect. Drag empty space to look around, pinch to zoom. The placement marker always sits on the limb.
+ * Mobile: tap a circle to select a limb, then drag from anywhere in the play area.
+ * On other touch-enabled screens, start a limb drag on the limb itself. Tap a hold to place a selected limb,
+ * drag with no limb selected to look around, and pinch to zoom.
  */
 import * as THREE from 'three';
-import { clamp, isCoarse } from '../core/math';
+import { clamp, isCoarse, mobileControls } from '../core/math';
 import { SUMMIT } from '../config';
 import { camera, canvas } from '../render/stage';
 import { env } from '../world/environment';
 import { holdMeshes, ledgeMeshes, nearestOf } from '../world/holds';
 import { surfNormal, surf } from '../world/terrain';
-import { limbs, LIMB_IDS } from '../climber/body';
+import { limbs, LIMB_IDS, type PoseKey } from '../climber/body';
 
 /** Keys that select a limb: Q left hand, E right hand, A left foot, D right foot. */
 const LIMB_KEYS: Record<string, LimbId> = { q: 'lh', e: 'rh', a: 'lf', d: 'rf' };
@@ -23,15 +23,44 @@ import { FLAT_TYPES } from '../world/holds';
 import { stopConfetti } from '../fx/confetti';
 import { cam, recenterCamera } from './camera';
 import { steerLimbTo, placeLifted, isLifted, typing } from './keyboard';
+import { pickMobileRing } from '../ui/markers';
+import { sharedClimberPose } from '../net/room';
 import { watchSlot } from '../ui/roompanel';
 import { markIntroSeen } from '../game/save';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
 
 let hover: { x: number; y: number } | null = null;
-let down: { x: number; y: number; lx: number; ly: number; t: number; limb: LimbId | null; moved: boolean; dragging: boolean } | null = null;
+type TouchGesture = {
+  pointerId: number;
+  mobile: boolean;
+  ring: LimbId | null;
+  limb: LimbId | null;
+  x: number;
+  y: number;
+  lx: number;
+  ly: number;
+  offsetX: number;
+  offsetY: number;
+  t: number;
+  moved: boolean;
+  dragging: boolean;
+};
+let down: TouchGesture | null = null;
 let pinch: { d: number; zoom: number } | null = null;
 const pointers = new Map<number, { x: number; y: number }>();
+
+const END_JOINT: Record<LimbId, PoseKey> = { lh: 'lHa', rh: 'rHa', lf: 'lFt', rf: 'rFt' };
+const canSteerTouch = () => game.state === 'climb' && !game.clipMode;
+
+function cancelDrag() {
+  if (down?.dragging && kbAim.src === 'pointer' && kbAim.limb === down.limb) {
+    kbAim.active = false;
+    preview.live = false;
+  }
+  down = null;
+  hover = null;
+}
 
 export const isDragging = () => !!(down && down.dragging);
 
@@ -118,17 +147,21 @@ export function placeAt(id: LimbId, x: number, y: number) {
   toast(ev.why!, 'bad');
 }
 
-function handleTap(x: number, y: number) {
+function handleTap(x: number, y: number, mobile: boolean, ring: LimbId | null) {
   if (game.state !== 'climb') return;
   if (game.clipMode) { clipAt(x, y); return; }
   const sel = game.selected;
-  if (!sel) { const lh = pickLimb(x, y); if (lh) select(lh.id); return; }
-  // another limb: select that one instead (the selected one is skipped, it's usually right under the pointer)
-  const other = pickLimb(x, y, undefined, sel);
-  if (other && other.d < 28) { select(other.id); return; }
-  // tapping the selected limb while it's still on its hold: deselect
-  const me = pickLimb(x, y);
-  if (!isLifted(sel) && me && me.id === sel && me.d < 22) { select(null); return; }
+  if (mobile) {
+    if (ring) { select(ring === sel ? null : ring); return; }
+    if (!sel) return;
+  } else {
+    if (!sel) { const lh = pickLimb(x, y); if (lh) select(lh.id); return; }
+    // A tap near another limb switches selection on other touch-enabled screens.
+    const other = pickLimb(x, y, undefined, sel);
+    if (other && other.d < 28) { select(other.id); return; }
+    const me = pickLimb(x, y);
+    if (!isLifted(sel) && me && me.id === sel && me.d < 22) { select(null); return; }
+  }
   const hit = rockHit(x, y);
   if (!hit) return;
   // the limb moves towards the spot, as far as it reaches; it only takes the spot that was tapped (out of reach, the
@@ -147,7 +180,7 @@ export function updatePreview() {
   const sel = game.selected;
   if (sel && isLifted(sel)) preview.live = true;      // keep the marker on a lifted limb
   // the selected limb follows the finger dragging it, as far as it can reach
-  if (hover && game.state === 'climb' && sel && !limbs[sel].anim && !(down && !down.dragging)) {
+  if (hover && canSteerTouch() && down?.dragging && sel && down.limb === sel && !limbs[sel].anim) {
     const hit = rockHit(hover.x, hover.y);
     if (hit) steerLimbTo(sel, hit.point.x, hit.point.y);
   }
@@ -165,10 +198,24 @@ export function setupInput() {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom }; down = null; return;
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom }; cancelDrag(); return;
     }
-    const lh = game.state === 'climb' && !game.clipMode ? pickLimb(e.clientX, e.clientY) : null;
-    down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), limb: lh ? lh.id : null, moved: false, dragging: false };
+    if (pointers.size > 1) return;
+    const mobile = mobileControls.matches;
+    const { clientX: x, clientY: y, pointerId } = e;
+    const ring = mobile && canSteerTouch() ? pickMobileRing(x, y) : null;
+    const limb = canSteerTouch()
+      ? (mobile ? game.selected ?? ring : pickLimb(x, y)?.id ?? null)
+      : null;
+    down = { pointerId, mobile, ring, x, y, lx: x, ly: y, offsetX: 0, offsetY: 0,
+      t: performance.now(), limb, moved: false, dragging: false };
+    if (mobile && limb) {
+      const shared = sharedClimberPose();
+      const point = shared ? shared[END_JOINT[limb]] : limbs[limb].eff;
+      const origin = toScreen(point);
+      down.offsetX = origin.x - x;
+      down.offsetY = origin.y - y;
+    }
   });
   canvas.addEventListener('pointerleave', () => { if (!pointers.size) hover = null; });
   canvas.addEventListener('pointermove', e => {
@@ -179,11 +226,18 @@ export function setupInput() {
       cam.zoom = clamp((pinch.zoom * pinch.d) / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 0.45, 2.6);
       return;
     }
-    if (!down) return;
+    if (!down || down.pointerId !== e.pointerId) return;
     const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) down.moved = true;
-    if (down.limb && down.moved && !down.dragging) { down.dragging = true; if (game.selected !== down.limb) select(down.limb); }
-    if (down.dragging) { hover = { x: e.clientX, y: e.clientY }; kbAim.src = 'pointer'; }
+    if (down.limb && down.moved && !down.dragging && canSteerTouch()) {
+      if (game.selected !== down.limb) select(down.limb);
+      down.dragging = game.selected === down.limb;
+      if (!down.dragging) down.limb = null;
+    }
+    if (down.dragging) {
+      hover = { x: e.clientX + down.offsetX, y: e.clientY + down.offsetY };
+      kbAim.src = 'pointer';
+    }
     if (!down.limb && down.moved && game.state !== 'title') { // look around
       cam.yaw = clamp(cam.yaw - dx * 0.005, -1.1, 1.1);
       cam.look = clamp(cam.look + dy * 0.012, -6, 9);
@@ -194,18 +248,24 @@ export function setupInput() {
     if (isMouse(e)) return;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
-    if (!down) return;
-    if (down.dragging && down.limb && game.selected === down.limb) { // (not a limb your partner moves)
+    if (!down || down.pointerId !== e.pointerId) return;
+    if (canSteerTouch() && down.dragging && down.limb && game.selected === down.limb) { // (not a limb your partner moves)
       // let go of a dragged limb: it takes what the marker on it shows (it followed the finger as far as it reaches)
-      const hit = rockHit(e.clientX, e.clientY);
+      const hit = rockHit(e.clientX + down.offsetX, e.clientY + down.offsetY);
       if (hit) steerLimbTo(down.limb, hit.point.x, hit.point.y);
       placeLifted(down.limb);
-    } else if (!down.moved && performance.now() - down.t < 600) handleTap(e.clientX, e.clientY);
+    } else if (!down.moved && performance.now() - down.t < 600) handleTap(e.clientX, e.clientY, down.mobile, down.ring);
     down = null;
     hover = null;
   };
   canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); down = null; pinch = null; });
+  const cancelPointer = (e: PointerEvent) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (down?.pointerId === e.pointerId) cancelDrag();
+    if (pointers.size < 2) pinch = null;
+  };
+  canvas.addEventListener('pointercancel', cancelPointer);
+  canvas.addEventListener('lostpointercapture', cancelPointer);
   canvas.addEventListener('wheel', e => e.preventDefault(), { passive: false }); // no mouse/trackpad zoom: + and - keys
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -234,7 +294,7 @@ export function setupInput() {
   $('btnRestart').addEventListener('click', () => { if (game.state === 'title' || restartGate.ask?.()) return; startClimb(); toast('New attempt', 'good'); });
   $('btnStart').addEventListener('click', () => {
     $('title').classList.add('hidden');
-    markIntroSeen(); // from now on a reload goes straight into the game
+    markIntroSeen(mobileControls.matches); // from now on a reload goes straight into the game
     if (game.state === 'title') { startClimb(); cam.pos.set(0, 3, 9); }
   });
   $('btnAgain').addEventListener('click', () => { if (restartGate.ask?.()) return; startClimb(); });

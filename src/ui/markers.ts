@@ -5,9 +5,9 @@
  * (a ring without the centre dot), with the same white/red; the Hands person's clip marker shows for the Feet person.
  */
 import * as THREE from 'three';
-import { isCoarse } from '../core/math';
+import { isCoarse, mobileControls } from '../core/math';
 import { scene, camera } from '../render/stage';
-import { limbs, LIMB_IDS, type PoseKey } from '../climber/body';
+import { limbs, LIMB_IDS, pose, type PoseKey } from '../climber/body';
 import { game, preview, clipPreview, ctrl, partnerSel, partnerMarker, clipShared } from '../game/state';
 import { sharedClimberPose } from '../net/room';
 import { gripColor } from './hud';
@@ -41,14 +41,54 @@ export function buildMarkers() {
   clipGhost.add(cr, cd, cb); clipGhost.visible = false; scene.add(clipGhost);
 }
 
+const screenPoint = new THREE.Vector3();
+const screenChest = new THREE.Vector3();
+const screenPelvis = new THREE.Vector3();
+const mobileRingRadius = 24;
+
+function positionMobileRing(ring: THREE.Object3D, id: LimbId) {
+  screenPoint.copy(ring.position).project(camera);
+  const side = limbs[id].side;
+  const centerX = (screenChest.x + screenPelvis.x) / 2;
+  const centerY = (screenChest.y + screenPelvis.y) / 2;
+  const xGap = 2 * mobileRingRadius / innerWidth;
+  const yGap = 2 * mobileRingRadius / innerHeight;
+  screenPoint.x = side * Math.max(side * screenPoint.x, side * centerX + xGap);
+  screenPoint.y = limbs[id].hand ? Math.max(screenPoint.y, centerY + yGap) : Math.min(screenPoint.y, centerY - yGap);
+  ring.position.copy(screenPoint.unproject(camera));
+}
+
+/** Pick the same circles that are drawn on either side of the mobile climber. */
+export function pickMobileRing(x: number, y: number): LimbId | null {
+  let picked: LimbId | null = null;
+  let nearest = mobileRingRadius;
+  for (const id of LIMB_IDS) {
+    const ring = rings[id];
+    if (!ring.visible || limbs[id].anim) continue;
+    screenPoint.copy(ring.position).project(camera);
+    if (Math.abs(screenPoint.z) > 1) continue;
+    const distance = Math.hypot((screenPoint.x + 1) * innerWidth / 2 - x, (1 - screenPoint.y) * innerHeight / 2 - y);
+    if (distance < nearest) { picked = id; nearest = distance; }
+  }
+  return picked;
+}
+
 export function updateMarkers(dt: number, t: number) {
   const show = game.state === 'climb';
   const sp = sharedClimberPose(); // collaborative Feet person: the rings go on the shared climber as drawn here
+  const mobile = show && mobileControls.matches;
+  if (mobile) {
+    camera.updateMatrixWorld();
+    screenChest.copy((sp || pose).chest).project(camera);
+    screenPelvis.copy((sp || pose).pelvis).project(camera);
+  }
   for (const id of LIMB_IDS) {
     const r = rings[id], l = limbs[id];
     r.visible = show && (sp ? true : !l.anim);
     if (!r.visible) continue;
-    r.position.copy(sp ? sp[ENDS[id]] : l.eff); r.lookAt(camera.position);
+    r.position.copy(sp ? sp[ENDS[id]] : l.eff);
+    if (mobile) positionMobileRing(r, id);
+    r.lookAt(camera.position);
     const sel = game.selected === id || partnerSel.limb === id;
     r.material.color.set(sel ? '#ffe066' : l.hand ? gripColor(l.grip) : '#ffffff');
     r.material.opacity = sel ? 1 : 0.8;

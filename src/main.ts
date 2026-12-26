@@ -28,7 +28,8 @@ import { setupInput, updatePreview, rockHit, placeAt } from './input/pointer';
 import { setupKeyboardAim, updateKeyboardAim } from './input/keyboard';
 import { initRoom, updateRoom, room, ropeTargets } from './net/room';
 import { setupRoomPanel, updateRoomUI } from './ui/roompanel';
-import { seenIntro, restoreProgress, saveNow, updateSave } from './game/save';
+import { mobileControls } from './core/math';
+import { seenIntro, seenMobileIntro, restoreProgress, saveNow, updateSave } from './game/save';
 
 buildEnvironment();
 buildBolts(); // no pre-placed bolts: players place their own clips
@@ -48,9 +49,13 @@ setupKeyboardAim();
 setupRoomPanel();
 initRoom();
 resetGame();
-// been here before: no start screen, straight back where you left off (game/save.ts)
+// Returning mobile players see the updated controls once before resuming.
 if (seenIntro()) {
-  document.getElementById('title')!.classList.add('hidden');
+  if (mobileControls.matches && !seenMobileIntro()) {
+    document.getElementById('btnStart')!.textContent = 'Resume';
+  } else {
+    document.getElementById('title')!.classList.add('hidden');
+  }
   game.state = 'climb';
   if (restoreProgress()) setTimeout(() => toast('Welcome back! Carry on from where you left off', 'good'), 300);
 }
