@@ -35,6 +35,8 @@ import { surfNormal } from '../world/terrain';
 import { toast } from '../ui/hud';
 import { topOut } from '../game/topout';
 import type { LimbId } from '../types';
+import { throwSt } from '../game/throw';
+import { jumpRelay, performJump } from '../game/jump';
 
 export type RoomMode = 'competitive' | 'collab';
 export type Role = 'hands' | 'feet';
@@ -56,7 +58,8 @@ type Direct =
   | { t: 'swapNo' }                                      // the answer was no
   | { t: 'restartAsk' }                                  // either partner: restart our climber from the ground?
   | { t: 'restartYes' }                                  // agreed: both restart now
-  | { t: 'restartNo' };                                  // the answer was no
+  | { t: 'restartNo' }
+  | { t: 'jump'; p: number[]; pw: number };              // Feet → Hands: push off towards wall x/y (mm) with this power                                  // the answer was no
 type ToServer =
   | { t: 'create'; name: string; seed: number; level: string; mode: RoomMode }
   | { t: 'join'; code: string }
@@ -454,11 +457,12 @@ function onDirect(from: string, m: Direct) {
     partnerMarker.live = !!m.m;
     if (m.v) { myVerdict.limb = m.v.limb; myVerdict.ok = m.v.ok; myVerdict.why = m.v.why; myVerdict.at = performance.now(); }
     clipShared.live = !!m.cp;
-    if (m.cp) { clipShared.point.set(m.cp[0] / 1000, m.cp[1] / 1000, m.cp[2] / 1000); clipShared.ok = m.cp[3] === 1; }
+    if (m.cp) { clipShared.point.set(m.cp[0] / 1000, m.cp[1] / 1000, m.cp[2] / 1000); clipShared.ok = m.cp[3] === 1; clipShared.throwing = m.cp[4] === 1; }
   } else if (m.t === 'msg' && ctrl.mirror) toast(m.text, m.kind);
   else if (m.t === 'refused' && ctrl.mirror) toast(m.why, 'bad');
   else if (m.t === 'swapAsk') for (const f of swapAskListeners) f(from);
   else if (m.t === 'swapNo') toast('Your partner kept their limbs', 'bad');
+  else if (m.t === 'jump' && !ctrl.mirror && Array.isArray(m.p) && m.p.length === 2) performJump(m.p[0] / 1000, m.p[1] / 1000, +m.pw || 0);
   else if (m.t === 'restartAsk' && from === partnerId()) {
     const now = performance.now();
     restartFrom = from; restartFromAt = now;
@@ -637,6 +641,11 @@ export function ropeTargets(): { leader: THREE.Vector3; team?: THREE.Vector3[] }
   return { leader: harnessPt };
 }
 
+function relayJump(x: number, y: number, pw: number) {
+  const p = partnerId();
+  if (p) send({ t: 'to', id: p, m: { t: 'jump', p: [Math.round(x * 1000), Math.round(y * 1000)], pw } });
+}
+
 /* ---- per frame ---- */
 let sendT = 0, listT = 0, lastState = '', sentClips = -1, aimT = 0, ovT = 0, lastAimKey = '', partnerWalking = false;
 const _n = new THREE.Vector3();
@@ -693,7 +702,7 @@ export function updateRoom(dt: number) {
           t: 'ov', sel: game.selected,
           m: preview.live ? [...mm(preview.point), preview.ok ? 1 : 0] : null,
           v: remoteAim.limb && partnerMarker.live ? { limb: remoteAim.limb, ok: partnerMarker.ok, why: partnerMarker.why } : null,
-          cp: game.clipMode && clipPreview.live ? [...mm(clipPreview.point), clipPreview.ok ? 1 : 0] : null,
+          cp: (game.clipMode || throwSt.on) && clipPreview.live ? [...mm(clipPreview.point), clipPreview.ok ? 1 : 0, throwSt.on ? 1 : 0] : null,
         } });
       }
     }
@@ -735,6 +744,8 @@ export function updateRoom(dt: number) {
     r.label.visible = !(ctrl.mirror && r.info.id === partnerId());
   }
   sharedView.pose = sharedPose;
+  // collaborative Feet person: your jumps are done on the Hands device, which runs the climber
+  jumpRelay.send = ctrl.mirror && partnerId() ? relayJump : null;
   listT += dt;
   if (listDirty && listT > 0.5) { listT = 0; listDirty = false; changed(); } // refresh the player list (heights) twice a second
 }

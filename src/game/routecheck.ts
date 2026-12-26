@@ -5,8 +5,10 @@
  * reaches the top with zero falls.
  */
 import { V, clamp } from '../core/math';
-import { GRIP, SUMMIT } from '../config';
-import { holds, FLAT_TYPES, HOLD_TYPES, removeLastHold } from '../world/holds';
+import { GRIP, SUMMIT, LEVEL_NO, JUMP, TOWERS, TOWER } from '../config';
+import { catchStance, jumpTargets, jumpingLevel } from './jump';
+import { overhang } from '../world/terrain';
+import { holds, FLAT_TYPES, HOLD_TYPES, removeLastHold, handsCan, feetCan } from '../world/holds';
 import { placeHold, routeStart } from '../world/route';
 import { limbs, body, LIMB_IDS, contactPos, currentContacts, solveBody, bodyFrame, BF } from '../climber/body';
 import { evaluatePlacement, standOn } from './rules';
@@ -15,7 +17,9 @@ import type { Hold, LimbId } from '../types';
 export interface RouteCheck { ok: boolean; moves: number; helpers: number; ms: number; helperYs: number[]; stuckAt?: number; stance?: string }
 
 const Q: Record<string, number> = { ledge: 0.3, top: 1, bar: 0.3, jug: 0.3, horn: 0.25, rail: 0.2, edge: 0.15, chip: 0.1, pinch: 0.1, pocket: 0.05, sloper: -0.05, crimp: -0.1 };
-const MOVE_TIME = 1.1; // seconds a human takes per move, for the grip estimate
+// seconds a human takes per move, for the grip estimate (from level 2 on a little slower: people (and the play-test bot)
+// fiddle more on small holds; level 1 keeps its original value so its wall stays the same)
+const MOVE_TIME = LEVEL_NO > 1 ? 1.3 : 1.1;
 
 function held(id: LimbId) { return limbs[id].hold; }
 function setLimb(id: LimbId, h: Hold | null) {
@@ -29,8 +33,13 @@ function armLoad() {
   const P = body.P;
   let f = 0;
   for (const id of ['lf', 'rf'] as LimbId[]) { const h = held(id); if (h) f += clamp((P.y - h.y - 0.1) / 0.5, 0, 1) * HOLD_TYPES[h.type].foot * 0.45; }
-  return 1 - Math.min(f, 0.9);
+  return 1 - Math.min(f * steepFeet(), 0.9);
 }
+/**
+ * Overhangs take weight off the feet, as in climbPhysics(). Modelled from level 2 on (roofs, steep bands); level 1
+ * keeps its original model, so its wall (helpers included) stays exactly the same.
+ */
+function steepFeet() { return LEVEL_NO > 1 ? clamp(1 - Math.max(0, overhang(body.P.x, body.P.y)) * 1.1, 0.25, 1) : 1; }
 /** Grip a hand on hold h loses per second carrying `share` of the body (holding on always costs at least holdMin). */
 function drainOn(h: Hold, share: number) {
   let q = HOLD_TYPES[h.type].hand; if (h.type === 'sloper' && h.y < body.P.y + 0.75) q *= 1.6;
@@ -55,7 +64,7 @@ function gripStep(grip: Record<'lh' | 'rh', number>) {
   const P = body.P;
   let f = 0;
   for (const id of ['lf', 'rf'] as LimbId[]) { const h = held(id); if (h) f += clamp((P.y - h.y - 0.1) / 0.5, 0, 1) * HOLD_TYPES[h.type].foot * 0.45; }
-  f = Math.min(f, 0.9);
+  f = Math.min(f * steepFeet(), 0.9);
   const hands = (['lh', 'rh'] as const).filter(id => held(id));
   if (!hands.length) f = 1;
   for (const id of ['lh', 'rh'] as const) {
@@ -71,7 +80,9 @@ function gripStep(grip: Record<'lh' | 'rh', number>) {
  * (0.12 for normal upward moves; negative for a step down/sideways to get out of a dead end).
  */
 function canTake(id: LimbId, h: Hold, minRise = 0.12) {
-  const l = limbs[id], cy = l.hold ? l.hold.y : l.hand ? body.P.y : 0;
+  // (a foot that's off the rock, after a jump catch on levels 3-4, hangs below the hips; level 1 never has one)
+  const l = limbs[id], cy = l.hold ? l.hold.y : l.hand ? body.P.y : LEVEL_NO > 1 ? body.P.y - 1.2 : 0;
+  if (banned && banned.id === id && banned.h === h) return false;
   if (h === l.hold || h.y < cy + minRise || h.y > cy + 1.3 || h.type === 'ground') return false;
   const rest = LIMB_IDS.filter(o => o !== id && limbs[o].hold);
   if (!rest.some(o => limbs[o].hand || FLAT_TYPES.has(limbs[o].hold!.type))) return false;
@@ -92,13 +103,41 @@ function canTake(id: LimbId, h: Hold, minRise = 0.12) {
 export function bestMove(): { id: LimbId; h: Hold } | null {
   const k = stanceKey();
   visits.set(k, (visits.get(k) ?? 0) + 1);
-  return upMove() ?? escapeMove();
+  return freeFootMove() ?? upMove() ?? escapeMove();
+}
+/**
+ * Levels 3-4: hanging with a foot off the rock (after a jump catch), get it on first: the best foothold it can reach
+ * below the hips. (Level 1 never has a free foot mid-climb.)
+ */
+function freeFootMove(): { id: LimbId; h: Hold } | null {
+  if (LEVEL_NO < 2) return null;
+  const P = body.P;
+  for (const id of ['lf', 'rf'] as LimbId[]) {
+    if (held(id) || limbs[id].anim) continue;
+    const side = id === 'lf' ? -1 : 1, tx = P.x + side * 0.15, ty = P.y - 0.7;
+    const c = holds.filter(h => feetCan(h) && h.type !== 'ground' && h.y < P.y - 0.2 && h.y > P.y - 1.2 && Math.abs(h.x - tx) < 0.65)
+      .sort((p, q) => Math.abs(p.y - ty) + Math.abs(p.x - tx) - Math.abs(q.y - ty) - Math.abs(q.x - tx));
+    for (const h of c) if (evaluatePlacement(id, { point: h.pos.clone(), hold: h }).ok) return { id, h };
+  }
+  return null;
 }
 
 /** Stances the bot has been in (and how often), so backing off can't loop forever. */
 const visits = new Map<string, number>();
 const stanceKey = () => LIMB_IDS.map(id => limbs[id].hold?.id ?? -1).join(',');
 export function resetBotMemory() { visits.clear(); }
+
+/**
+ * Level 4 (solo): below a tower crossing, head for the tower the route arrives on (like a player who sees the chasm
+ * coming); past it, stay on the other tower. The x the route wants at height y, or null away from the towers.
+ */
+function towerAim(y: number) {
+  for (const t of TOWERS) {
+    if (y > t.y - TOWER.below - 2.4 && y <= t.y + 0.3) return t.x + t.from * TOWER.side;
+    if (y > t.y + 0.3 && y < t.y + TOWER.above) return t.x - t.from * TOWER.side;
+  }
+  return null;
+}
 
 function upMove(): { id: LimbId; h: Hold } | null {
   const P = body.P;
@@ -109,7 +148,9 @@ function upMove(): { id: LimbId; h: Hold } | null {
       if (h.y < cy + 0.12 || h.y > cy + 1.3) continue; // cheap pre-filter before the full check
       if (!canTake(id, h)) continue;
       const lag = l.hand ? P.y + 0.9 - cy : P.y - 0.5 - cy;
-      const sc = (h.y - cy) * 0.6 + lag * 0.8 + (Q[h.type] ?? 0) - Math.abs(h.x - P.x - l.side * 0.2) * 0.5;
+      let sc = (h.y - cy) * 0.6 + lag * 0.8 + (Q[h.type] ?? 0) - Math.abs(h.x - P.x - l.side * 0.2) * 0.5;
+      const ax = TOWERS.length ? towerAim(h.y) : null;
+      if (ax != null) sc -= Math.max(0, Math.abs(h.x - ax) - 0.4) * 0.9;
       if (!best || sc > best.sc) best = { id, h, sc };
     }
   }
@@ -165,6 +206,69 @@ function addHelper(n: number, rest: boolean): boolean {
     if (usable) { helperYs.push(+h.y.toFixed(1)); return true; }
     removeLastHold();
   }
+  // from level 2 on (roofs, steep bands): none of those spots works, so look wider and higher, with a jug
+  if (LEVEL_NO > 1) for (let y = hy + 0.1; y <= hy + 0.8; y += 0.1) for (const dx of [0.1, -0.1, 0.3, -0.3, 0.5, -0.5, 0.7, -0.7, 0.9, -0.9]) {
+    if (y > SUMMIT - 0.35) continue;
+    const h = placeHold(P.x + dx, y, 'jug', 0.15);
+    if (!h) continue;
+    if (LIMB_IDS.some(id => canTake(id, h))) { helperYs.push(+h.y.toFixed(1)); return true; }
+    removeLastHold();
+  }
+  // …and the same for a foot (a foot stuck low pins the hips, e.g. just under the summit among hand-only holds), packed
+  // in a little closer if need be
+  if (LEVEL_NO > 1) for (let y = fy + 0.2; y <= P.y - 0.3; y += 0.1) for (const dx of [0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8]) {
+    const h = placeHold(P.x + dx, y, 'edge', 0.1);
+    if (!h) continue;
+    if (canTake('lf', h) || canTake('rf', h)) { helperYs.push(+h.y.toFixed(1)); return true; }
+    removeLastHold();
+  }
+  return false;
+}
+
+/**
+ * Levels 3-4: below a jump band (or, level 4, at a tower crossing) with both feet on, jump to the nearest hold past it
+ * a hand can catch (jumpTargets() in jump.ts), and hang from it as the game does (catchStance()), feet free.
+ */
+function simJump(grip: Record<'lh' | 'rh', number>) {
+  if (!jumpingLevel() || !held('lf') || !held('rf')) return false;
+  bodyFrame(body.P, currentContacts(), BF);
+  const cands = jumpTargets((BF.lSh.x + BF.rSh.x) / 2, (BF.lSh.y + BF.rSh.y) / 2);
+  for (const h of cands) {
+    const st = catchStance(h);
+    if (!st) continue;
+    for (const id of LIMB_IDS) setLimb(id, st.map[id] ?? null);
+    body.P.copy(st.P); settle();
+    for (const id of ['lh', 'rh'] as const) if (st.map[id]) grip[id] = Math.max(5, grip[id] - JUMP.catchCost);
+    feetOnAfterCatch();
+    return true;
+  }
+  return false;
+}
+
+/** Hanging after a catch: put each foot on the best foothold it can reach below the hips, as a climber would at once. */
+export function feetOnAfterCatch() {
+  for (const id of ['lf', 'rf'] as LimbId[]) {
+    if (held(id)) continue;
+    const P = body.P, side = id === 'lf' ? -1 : 1;
+    const c = holds.filter(h => feetCan(h) && h.y < P.y - 0.25 && h.y > P.y - 1.15 && Math.abs(h.x - (P.x + side * 0.15)) < 0.6)
+      .sort((p, q) => Math.abs(p.y - (P.y - 0.7)) + Math.abs(p.x - (P.x + side * 0.15)) - Math.abs(q.y - (P.y - 0.7)) - Math.abs(q.x - (P.x + side * 0.15)));
+    for (const h of c) if (evaluatePlacement(id, { point: h.pos.clone(), hold: h }).ok) { setLimb(id, h); settle(); break; }
+  }
+}
+
+/**
+ * Levels 2-4, the last resort when stuck with no helper that fits: a foot stepped up too high pins the hips (with
+ * nothing else in reach), so step the highest foot down to a foothold below it, as a climber would, and carry on.
+ */
+let banned: { id: LimbId; h: Hold } | null = null; // the hold a foot stepped down from: not again until a hand moves
+function unwedge() {
+  const feet = (['lf', 'rf'] as LimbId[]).filter(id => held(id)).sort((p, q) => held(q)!.y - held(p)!.y);
+  for (const id of feet) {
+    const cur = held(id)!;
+    const c = holds.filter(h => h !== cur && feetCan(h) && h.type !== 'ground' && h.y < cur.y - 0.2 && h.y > cur.y - 0.9 && Math.abs(h.x - cur.x) < 1)
+      .sort((p, q) => q.y - p.y);
+    for (const h of c) if (canTake(id, h, -0.9)) { setLimb(id, h); settle(); banned = { id, h: cur }; return true; }
+  }
   return false;
 }
 
@@ -194,7 +298,8 @@ function runPass(maxHelpers: number): RouteCheck {
   settle();
   resetBotMemory();
   const grip = { lh: 100, rh: 100 };
-  let moves = 0, helpers = 0, chalk = GRIP.chalkUses;
+  let moves = 0, helpers = 0, chalk = GRIP.chalkUses, unwedges = 0;
+  banned = null;
   while (moves < 700) {
     if (held('lh')?.type === 'top' || held('rh')?.type === 'top') return { ok: true, moves, helpers, ms: performance.now() - t0, helperYs };
     // both hands on a ledge: the game mantles you onto it
@@ -205,15 +310,22 @@ function runPass(maxHelpers: number): RouteCheck {
     const mv = bestMove();
     if (!mv || (visits.get(stanceKey()) ?? 0) > 3) {
       resetBotMemory();
-      if (helpers >= maxHelpers || !addHelper(helpers, false)) return { ok: false, moves, helpers, ms: performance.now() - t0, helperYs, stuckAt: body.P.y, stance: stance() };
+      if (simJump(grip)) { moves++; continue; } // levels 3-4: a blank band above, jump across it
+      if (helpers >= maxHelpers || !addHelper(helpers, false)) {
+        if (LEVEL_NO > 1 && unwedges < 4 && unwedge()) { unwedges++; moves++; continue; }
+        return { ok: false, moves, helpers, ms: performance.now() - t0, helperYs, stuckAt: body.P.y, stance: stance() };
+      }
       helpers++; continue;
     }
     setLimb(mv.id, mv.h); settle(); moves++;
+    if (limbs[mv.id].hand) banned = null;
     gripStep(grip);
     // a tired hand: shake it out where the other three limbs hold (twice covers both hands), else chalk up
     for (let k = 0; k < 2 && Math.min(grip.lh, grip.rh) < 75; k++) if (!shakeOut(grip)) break;
     if (Math.min(grip.lh, grip.rh) < 40 && chalk > 0) { chalk--; grip.lh = Math.min(100, grip.lh + GRIP.chalkBoost); grip.rh = Math.min(100, grip.rh + GRIP.chalkBoost); }
-    if (Math.min(grip.lh, grip.rh) <= 5) {
+    // (from level 2 on the margin is wider: a rest goes in before the arms are spent, since a player can't climb as
+    // exactly as this bot; level 1 keeps its original margin)
+    if (Math.min(grip.lh, grip.rh) <= (LEVEL_NO > 1 ? 20 : 5)) {
       // would pump out here: give this stretch a rest jug and assume the climber shakes out on it
       if (helpers >= maxHelpers) return { ok: false, moves, helpers, ms: performance.now() - t0, helperYs, stuckAt: body.P.y, stance: stance() };
       addHelper(helpers, true); helpers++; grip.lh = grip.rh = 60;

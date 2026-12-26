@@ -7,6 +7,7 @@ import { fall } from '../game/fall';
 import { attached, stableWith, standingOn } from '../game/rules';
 import { CLIP } from '../config';
 import { isDragging } from '../input/pointer';
+import { isFocusMode } from './fullscreen';
 import type { LimbId } from '../types';
 
 export const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -60,8 +61,11 @@ export function showWin(time: number, moves: number, falls: number) {
 }
 
 export function initHUD() {
-  $('mk1').style.bottom = (LEDGES[0] / SUMMIT) * 100 + '%';
-  $('mk2').style.bottom = (LEDGES[1] / SUMMIT) * 100 + '%';
+  // a mark on the height bar for every ledge (level 4 has three)
+  for (const L of LEDGES) {
+    const m = document.createElement('div'); m.className = 'mark'; m.style.bottom = (L / SUMMIT) * 100 + '%';
+    $('progTrack').insertBefore(m, $('progDot'));
+  }
 }
 
 let hudT = 0;
@@ -100,17 +104,19 @@ export function updateHUD(dt: number) {
   $('vignette').style.opacity = String(game.state === 'climb' ? clamp((30 - Math.min(limbs.lh.grip, limbs.rh.grip)) / 30, 0, 1) : 0);
 
   let txt = '', warn = false;
+  const focus = isFocusMode();
   if (game.state === 'climb') {
     const sel = game.selected;
     if (game.clipMode) {
       if (clipPreview.live && !clipPreview.ok) { warn = true; txt = '✕ ' + clipPreview.why; }
       else txt = isCoarse ? (clipPreview.live ? 'Tap to clip here · Esc to cancel' : 'Tap the rock to place your clip') : 'Arrows move the clip · Enter places it · Esc cancels';
     } else if (sel) {
-      txt = isCoarse ? `${limbs[sel].name}: drag anywhere and release to place` : `${limbs[sel].name}: arrows move it · Enter grabs · Esc puts it back`;
+      txt = focus ? limbs[sel].name : isCoarse ? `${limbs[sel].name}: drag anywhere and release to place` : `${limbs[sel].name}: arrows move it · Enter grabs · Esc puts it back`;
       if (preview.live && preview.pending) txt = 'Checking that spot with your partner…';
-      else if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : isCoarse ? 'Tap here to place' : (limbs[sel].hand ? 'Enter to grab here · Esc to put it back' : 'Enter to place it here · Esc to put it back')) : '✕ ' + preview.why; }
-      if (limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
-    } else if (!isCoarse && standingOn() && ctrl.limbs === 'feet') txt = `← → walk along the ${standingOn()!.type} · A or D picks a foot`;
+      else if (preview.live || preview.flash > 0) { warn = !preview.ok; txt = preview.ok ? (isDragging() ? 'Release to place' : focus ? limbs[sel].name : isCoarse ? 'Tap here to place' : (limbs[sel].hand ? 'Enter to grab here · Esc to put it back' : 'Enter to place it here · Esc to put it back')) : '✕ ' + preview.why; }
+      if (!isDragging() && limbs[sel].hold && !stableWith(attached().filter(o => o !== sel))) { warn = true; txt = `⚠ Letting go with the ${limbs[sel].name.toLowerCase()} will make you fall`; }
+    } else if (focus) txt = '';
+    else if (!isCoarse && standingOn() && ctrl.limbs === 'feet') txt = `← → walk along the ${standingOn()!.type} · A or D picks a foot`;
     else if (!isCoarse && standingOn() && game.moves > 0 && ctrl.limbs === 'all') txt = `← → walk along the ${standingOn()!.type}, or select a hand or foot to climb`;
     // collaborative: only the limbs you control
     else if (ctrl.limbs === 'feet') txt = isCoarse ? 'Tap a foot circle, then drag anywhere' : 'Press A or D to pick a foot, then the arrows to move it · Enter places it';

@@ -5,7 +5,7 @@
  * per wall (seed + level + lanes). Reaching the top clears it, so the next visit starts a fresh climb.
  * On the room wall the clips come from the room server, so only your own stance and stats are restored.
  */
-import { ROUTE, ROUTE_LEVEL, LANES } from '../config';
+import { ROUTE, ROUTE_LEVEL, LANES, LEVEL_NO } from '../config';
 import { holds } from '../world/holds';
 import { bolts, addClip } from '../world/bolts';
 import { limbs, body } from '../climber/body';
@@ -15,7 +15,7 @@ import type { Hold, LimbId, Stance } from '../types';
 
 const MOBILE_INTRO_KEY = 'rockclimber.seenMobileControls';
 const INTRO_KEY = 'rockclimber.seenIntro';
-const SAVE_KEY = 'rockclimber.progress.v1';
+const SAVE_KEY = 'rockclimber.progress.v1' + (LEVEL_NO > 1 ? '.L' + LEVEL_NO : ''); // one save per level
 const wallKey = () => `${ROUTE.seed}|${ROUTE_LEVEL}|${LANES}|${holds.length}`;
 
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };

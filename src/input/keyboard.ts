@@ -25,6 +25,8 @@ import { evaluatePlacement, standingOn, walk, stopWalk, evaluateClip, placeClip,
 import { cam } from './camera';
 import { rockHit, wallHit, showPreview, placeAt } from './pointer';
 import type { LimbId } from '../types';
+import { throwSt, startCharge, releaseThrow, steerThrow } from '../game/throw';
+import { jumpSt, startJumpCharge, releaseJump, steerJump } from '../game/jump';
 
 const held = { up: false, down: false, left: false, right: false, fine: false };
 const ARROWS: Record<string, 'up' | 'down' | 'left' | 'right'> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -126,7 +128,7 @@ export function placeLifted(id: LimbId) {
 }
 
 /** Typing in a text box (room name/code): the game ignores the keys. */
-export const typing = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'); };
+export const typing = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest('input, textarea, dialog[open]');
 
 function releaseFocusedButton() {
   const a = document.activeElement as HTMLElement | null;
@@ -142,12 +144,16 @@ export function setupKeyboardAim() {
     if ((e.key === 'Enter' || e.key === ' ') && game.state === 'climb') {
       e.preventDefault(); releaseFocusedButton();
       if (e.repeat) return;
+      // throwing / jumping: hold Space (or Enter) to build power, let go to throw / jump
+      if (throwSt.on) { startCharge(); return; }
+      if (jumpSt.on) { startJumpCharge(); return; }
       if (game.clipMode) { placeClip(clipPreview.x, clipPreview.y); return; }
       if (!game.selected) return;
       placeLifted(game.selected);
     }
   });
   addEventListener('keyup', e => {
+    if (e.key === 'Enter' || e.key === ' ') { if (throwSt.charging) releaseThrow(); if (jumpSt.charging) releaseJump(); }
     held.fine = e.shiftKey;
     const dir = ARROWS[e.key];
     if (dir) held[dir] = false;
@@ -181,6 +187,8 @@ export function updateKeyboardAim(dt: number) {
   const id = game.selected;
 
   walkCmd.d = 0; // set again below while the Feet person of a collaborative climber walks
+  if (game.state === 'climb' && throwSt.on) { stopWalk(); steerThrow(dx, dy, dt); return; }
+  if (game.state === 'climb' && jumpSt.on) { stopWalk(); steerJump(dx, dy, dt); return; }
   if (game.state === 'climb' && game.clipMode) { stopWalk(); updateClipAim(dt, dx, dy, moving); return; }
 
   if (game.state !== 'climb' || !id || limbs[id].anim) {

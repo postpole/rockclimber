@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { V, hash3 } from '../core/math';
 import { vnoise, fbm } from '../core/noise';
 import { CRACKS, crackX } from '../world/terrain';
+import { LEVEL } from '../config';
 
 export function jitterGeo(geo: THREE.BufferGeometry, amt: number, seed: number, keep?: (x: number, y: number, z: number) => boolean) {
   const p = geo.attributes.position;
@@ -42,10 +43,12 @@ export const flat = (color: THREE.ColorRepresentation, opts: THREE.MeshStandardM
   new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.9, metalness: 0, ...opts });
 
 /** Rock palette. */
+/** Rock palette: the level's rock (level 1: the orange sandstone). */
+const P = LEVEL.palette;
 export const RC = {
-  light: new THREE.Color('#ec9a5e'), mid: new THREE.Color('#d06a30'), dark: new THREE.Color('#a8481e'), deep: new THREE.Color('#6f2d12'),
-  dust: new THREE.Color('#f2b887'), streak: new THREE.Color('#7a4a33'), crack: new THREE.Color('#2e1408'),
-  lichen: new THREE.Color('#bdb487'), speck: new THREE.Color('#ecdcc0'),
+  light: new THREE.Color(P.light), mid: new THREE.Color(P.mid), dark: new THREE.Color(P.dark), deep: new THREE.Color(P.deep),
+  dust: new THREE.Color(P.dust), streak: new THREE.Color(P.streak), crack: new THREE.Color(P.crack),
+  lichen: new THREE.Color(P.lichen), speck: new THREE.Color(P.speck),
 };
 
 /** Rock "texture": mottled tones, water streaks, lichen, sun-bleached tops, dark undercuts and cracks. */
@@ -61,7 +64,7 @@ export function faceRockColor(x: number, y: number, z: number, nx: number, ny: n
   const li = fbm(x * 1.1, y * 1.1, 55, 2);
   if (li > 0.28) c.lerp(RC.lichen, Math.min(0.42, (li - 0.28) * 1.8));
   const h = hash3(x, y, z, 17);
-  if (h < 0.01) c.lerp(RC.speck, 0.4);
+  if (h < (LEVEL.rock === 'granite' ? 0.06 : 0.01)) c.lerp(RC.speck, LEVEL.rock === 'granite' ? 0.5 : 0.4); // granite: pink feldspar specks
   c.offsetHSL(0, 0, (h - 0.5) * 0.025);
   if (cracks) for (const k of CRACKS) {
     if (y < k.y0 - 0.2 || y > k.y1 + 0.2) continue;
@@ -69,6 +72,9 @@ export function faceRockColor(x: number, y: number, z: number, nx: number, ny: n
     if (dx < 0.17) c.lerp(RC.crack, 0.75 * (1 - dx / 0.17));
   }
   if (y < 0.8) c.lerp(RC.deep, 0.25 * (1 - Math.max(0, y) / 0.8));
+  // levels 2-4: stretches too smooth to clip look polished (paler, plainer); blank jump bands are streaked dark
+  if (cracks && LEVEL.smooth.length && LEVEL.smooth.some(([a, b]) => y > a && y < b)) c.lerp(RC.dust, 0.22);
+  if (cracks && LEVEL.jumps.length && LEVEL.jumps.some(([a, b]) => y > a + 0.1 && y < b - 0.1)) c.lerp(RC.streak, 0.35);
   return c;
 }
 

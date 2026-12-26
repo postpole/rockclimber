@@ -20,9 +20,23 @@ const binerGeo = new THREE.TorusGeometry(0.03, 0.007, 4, 8);
 /** Nothing pre-placed: climbers place their own clips. Kept so start-up order stays the same. */
 export function buildBolts() {}
 
-/** Put a clip (bolt + quickdraw, rope clipped) into the rock at wall coords x/y. */
-export function addClip(x: number, y: number, stance: Stance | null, by = -1): Bolt {
+const hookRopeMat = flat('#2fd0c0');
+const loopGeo = new THREE.TorusGeometry(0.075, 0.013, 4, 10);
+/**
+ * Put a clip (bolt + quickdraw, rope clipped) into the rock at wall coords x/y. kind 'hook': the rope thrown over a
+ * rock feature instead (a loop of rope round it with a carabiner hanging from it).
+ */
+export function addClip(x: number, y: number, stance: Stance | null, by = -1, kind: 'bolt' | 'hook' = 'bolt'): Bolt {
   const z = surf(x, y);
+  if (kind === 'hook') {
+    const g = new THREE.Group();
+    const loop = new THREE.Mesh(loopGeo, hookRopeMat); loop.position.set(0, 0.02, 0.07); loop.rotation.x = 1.2;
+    const b = new THREE.Mesh(binerGeo, biner); b.position.set(0, -0.1, 0.09);
+    g.add(loop, b); g.position.set(x, y, z); scene.add(g);
+    const bolt: Bolt = { x, y, pos: V(x, y, z), ropePt: V(x, y - 0.12, z + 0.1), draw: g, clipped: true, stance, by, kind };
+    bolts.push(bolt);
+    return bolt;
+  }
   const g = new THREE.Group();
   const hanger = new THREE.Mesh(hangerGeo, metal); hanger.position.z = 0.02;
   const draw = new THREE.Group();

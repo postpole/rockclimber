@@ -74,6 +74,8 @@ export interface Bolt {
   stance: Stance | null;
   /** Room slot of the player who placed it (the rope runs from the last clip to them); -1 solo. */
   by: number;
+  /** A bolt you clipped, or a rock feature you hooked by throwing the rope (levels 2-4). */
+  kind?: 'bolt' | 'hook';
 }
 export interface Stance { holds: Partial<Record<LimbId, Hold>>; P: THREE.Vector3 }
 

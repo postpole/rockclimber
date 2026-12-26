@@ -12,6 +12,8 @@ import { game, preview, clipPreview, ctrl, partnerSel, partnerMarker, clipShared
 import { sharedClimberPose } from '../net/room';
 import { gripColor } from './hud';
 import type { LimbId } from '../types';
+import { throwSt } from '../game/throw';
+import { jumpSt } from '../game/jump';
 
 const ringGeo = new THREE.RingGeometry(0.085, 0.115, 16);
 const rings = {} as Record<LimbId, THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>;
@@ -95,11 +97,14 @@ export function updateMarkers(dt: number, t: number) {
     r.scale.setScalar(sel ? 1.25 + Math.sin(t * 8) * 0.12 : isCoarse ? 1.15 : 1);
   }
   // placing a clip: cyan where it can go, red where it can't (the Feet person sees their partner's)
-  const clip = game.clipMode && clipPreview.live ? clipPreview : ctrl.mirror && clipShared.live ? clipShared : null;
+  // (the same marker aims a throw (yellow) or a jump (white))
+  const aiming = throwSt.on || jumpSt.on;
+  const clip = (game.clipMode || aiming) && clipPreview.live ? clipPreview : ctrl.mirror && clipShared.live ? clipShared : null;
   clipGhost.visible = show && !!clip;
   if (clip) {
     clipGhost.position.copy(clip.point); clipGhost.lookAt(camera.position);
-    clipMat.color.set(clip.ok ? '#4fd8ff' : '#ff3b30');
+    const throwing = throwSt.on || (clip === clipShared && clipShared.throwing); // (your partner's throw too)
+    clipMat.color.set(throwing ? '#ffe066' : jumpSt.on ? '#ffffff' : clip.ok ? '#4fd8ff' : '#ff3b30');
     clipGhost.scale.setScalar(1 + Math.sin(t * 7) * 0.08);
   }
   if (preview.flash > 0) preview.flash -= dt;

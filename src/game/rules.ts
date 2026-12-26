@@ -10,7 +10,7 @@ import { holds, FLAT_TYPES, HOLD_TYPES, nearestHold, addChalkMark, clearChalkMar
 import { bolts, addClip, clearClips } from '../world/bolts';
 import { limbs, body, LIMB_IDS, BF, bodyFrame, rootOf, solveBody, contactPos, currentContacts, buildClimbPose } from '../climber/body';
 import { climber } from '../climber/model';
-import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners, remoteAim, moveOrigin, teamMsg } from './state';
+import { game, preview, resetStats, kbAim, clipPreview, view, ctrl, moveListeners, remoteAim, moveOrigin, teamMsg, resetHooks } from './state';
 import { startFall, fall } from './fall';
 import { topOut } from './topout';
 import { startMantle } from './mantle';
@@ -19,6 +19,7 @@ import { chalkPuff } from '../fx/chalk';
 import { toast, toastAll, syncLimbButtons, fmtWait } from '../ui/hud';
 import { cam } from '../input/camera';
 import type { Hold, LimbId, Placement, RockHit, Stance } from '../types';
+import { inSmooth } from '../world/hooks';
 
 /* ---- stances (start, checkpoint, respawn) ---- */
 export function setStance(map: Partial<Record<LimbId, Hold>>, P: THREE.Vector3) {
@@ -117,6 +118,7 @@ export function findStanceNear(ty: number, cx: number) {
 
 /** Fresh attempt from the ground. */
 export function resetGame() {
+  for (const f of resetHooks) f();
   clearClips();
   clearChalkMarks();
   resetStats();
@@ -265,7 +267,7 @@ export function release(id: LimbId, msg?: string) {
 /** Take a hand off its hold to shake out (a free hand recovers fast). Refused if it would make you fall. */
 export function letGo(id: LimbId) {
   const l = limbs[id];
-  if (game.state !== 'climb' || !l.hand || l.anim || !l.hold) return;
+  if (game.state !== 'climb' || !l.hand || l.anim || !mayMove(id) || !l.hold) return;
   if (!stableWith(attached().filter(o => o !== id))) { toast("Can't let go: you'd fall", 'bad'); return; }
   release(id);
   select(null);
@@ -294,6 +296,7 @@ export function evaluateClip(x: number, y: number, onRock = true): { ok: boolean
   if (!onRock) return { ok: false, why: 'Clip into the rock face' };
   if (y < CLIP.minY) return { ok: false, why: 'Too low: clip higher up' };
   if (y > SUMMIT - 0.2) return { ok: false, why: 'Clip into the face below the lip' };
+  if (inSmooth(y)) return { ok: false, why: 'Too smooth to clip here: throw the rope onto a rock feature (T)' };
   if (LEDGES.some(L => onShelf(x) && Math.abs(y - L) < 0.3)) return { ok: false, why: 'Clip into the wall, not the ledge' };
   _cp.set(x, y, surf(x, y));
   if (Math.min(_cp.distanceTo(BF.lSh), _cp.distanceTo(BF.rSh)) > CLIP.reach) return { ok: false, why: 'Out of reach' };

@@ -12,8 +12,8 @@
  *  E. Validation (game/routecheck.ts) then plays the route with a greedy bot and adds helper holds where it gets stuck.
  */
 import * as THREE from 'three';
-import { mulberry32, hash3, clamp, lerp } from '../core/math';
-import { SUMMIT, LEDGES, LEDGE, ROUTE, LANES, WIDE, WALL_HALF, laneX, laneOffset, onShelf, type RouteConfig } from '../config';
+import { mulberry32, hash3, clamp, lerp, smooth } from '../core/math';
+import { SUMMIT, LEDGES, LEDGE, ROUTE, LANES, WIDE, WALL_HALF, laneX, laneOffset, onShelf, LEVEL, TOWERS, TOWER, towerBlank, type RouteConfig } from '../config';
 import { scene } from '../render/stage';
 import { jitterGeo, faceColors, vcMat, faceRockColor, RC } from '../render/materials';
 import { CRACKS, crackX, surf, lipFrontZ } from './terrain';
@@ -28,15 +28,20 @@ export const routeStart = { x: 0 };
 export const laneStarts: number[] = [];
 
 type Zone = 'low' | 'mid' | 'steep' | 'high';
-const zoneOf = (y: number): Zone => (y < 5 ? 'low' : y > 10.2 && y < 14.8 ? 'steep' : y > 17 ? 'high' : 'mid');
+/** Hold zones by height, per level (level 1: low < 5, steep 10.2–14.8, high > 17). */
+const Z = LEVEL.zones;
+const zoneOf = (y: number): Zone => (y < Z.low ? 'low' : Z.steep.some(([a, b]) => y > a && y < b) ? 'steep' : y > Z.high ? 'high' : 'mid');
+/** Levels 3-4: nothing to hold inside a jump band. */
+export const inJumpBand = (y: number) => LEVEL.jumps.some(([a, b]) => y > a && y < b);
 /** Holds can't sit in the band around a ledge shelf (the gap in the middle is open rock). */
 const inLedgeBand = (x: number, y: number) =>
   laneOffset(x) > LEDGE.gapHalf - 0.12 && Math.abs(x) < LEDGE.halfSpan + 0.25 && LEDGES.some(L => y > L - 0.28 && y < L + 0.34);
 
-function pick(r: () => number, table: [HoldType, number][]): HoldType {
-  let sum = 0; for (const [, w] of table) sum += Math.max(0, w);
+function pick(r: () => number, table: [HoldType, number][], biased = true): HoldType {
+  const bias = biased ? LEVEL.holdBias : {}, wt = (k: HoldType, w: number) => Math.max(0, w) * (bias[k] ?? 1); // the level's rock favours some holds
+  let sum = 0; for (const [k, w] of table) sum += wt(k, w);
   let t = r() * sum;
-  for (const [k, w] of table) { t -= Math.max(0, w); if (t <= 0) return k; }
+  for (const [k, w] of table) { t -= wt(k, w); if (t <= 0) return k; }
   return table[table.length - 1][0];
 }
 
@@ -52,6 +57,7 @@ export function placeHold(x: number, y: number, type: HoldType, dmin = 0.22): Ho
   for (const [dx, dy] of [[0, 0], [0.09, 0], [-0.09, 0], [0, 0.07], [0, -0.07], [0.18, 0], [-0.18, 0], [0.12, 0.08], [-0.12, -0.08]]) {
     const hx = x + dx, hy = y + dy;
     if (Math.abs(hx) > WALL_HALF - long || hy < 0.3 || hy > SUMMIT - 0.3 || inLedgeBand(hx + Math.sign(hx) * long, hy)) continue;
+    if (inJumpBand(hy) || towerBlank(hx, hy)) continue; // blank: jump across (levels 3-4) or over to the other tower (4)
     if (crowded(hx, hy, dmin + long)) continue;
     return addHold(hx, hy, type);
   }
@@ -123,7 +129,8 @@ function spineHandType(y: number, r: () => number, c: RouteConfig): HoldType {
   const D = c.difficulty, z = zoneOf(y);
   if ((z === 'high' || z === 'mid') && r() < c.cruxFreq) return 'horn';
   if (z === 'low') return pick(r, [['jug', 0.45 - 0.2 * D], ['edge', 0.35], ['bar', 0.2], ['crimp', 0.15 * D]]);
-  if (z === 'steep') return pick(r, [['bar', 0.45], ['jug', 0.35 - 0.15 * D], ['edge', 0.2 + 0.1 * D], ['pocket', 0.1 * D]]);
+  // (steep bands keep their big holds on every rock: overhangs are climbed on bars and jugs)
+  if (z === 'steep') return pick(r, [['bar', 0.45], ['jug', 0.35 - 0.15 * D], ['edge', 0.2 + 0.1 * D], ['pocket', 0.1 * D]], false);
   if (z === 'mid') return pick(r, [['edge', 0.3], ['crimp', 0.2 + 0.2 * D], ['pocket', 0.15], ['pinch', 0.1], ['jug', 0.25 - 0.15 * D]]);
   return pick(r, [['crimp', 0.3 + 0.2 * D], ['sloper', 0.25], ['edge', 0.25 - 0.1 * D], ['pinch', 0.1], ['jug', 0.1 - 0.08 * D]]);
 }
@@ -136,9 +143,69 @@ function spineFootType(y: number, r: () => number, c: RouteConfig): HoldType {
 /** How likely a spine move gets no foot hold of its own. */
 function footSkip(y: number, c: RouteConfig) {
   const z = zoneOf(y);
+  // (from level 2 on, the steep bands keep most of their footholds: on an overhang the feet are what stop the arms
+  // pumping out; level 1 keeps its original rule)
+  if (z === 'steep' && LEVEL.n > 1) return c.footSparsity * 0.4;
   return z === 'low' ? c.footSparsity * 0.3 : z === 'steep' ? Math.min(0.85, c.footSparsity + 0.2) : c.footSparsity;
 }
 
+
+/**
+ * Levels 3-4: around every jump band, in every lane, a place to push off from (a jug for each hand just below the band,
+ * edges for the feet a metre lower) and something to catch above it (a bar both hands can take, and a jug beside it).
+ * Seeded on its own, so the rest of the route doesn't change.
+ */
+function buildJumpHolds(c: RouteConfig) {
+  if (!LEVEL.jumps.length) return;
+  const r = mulberry32(c.seed * 13 + 7700);
+  const lanes = LANES === 1 ? [0] : Array.from({ length: LANES }, (_, i) => laneX(i));
+  for (const [a, b] of LEVEL.jumps) for (const cx of lanes) {
+    // on the route's own line at that height (its spine hold nearest the band), so you arrive right under it
+    const near = spine.filter(h => Math.abs(h.x - cx) < 2.2 && h.y < a && h.y > a - 2.5).sort((p, q) => q.y - p.y)[0];
+    const x = (near ? near.x : cx) + (r() - 0.5) * 0.3;
+    placeHold(x - 0.25, a - 0.15, 'jug', 0.18); placeHold(x + 0.25, a - 0.12, 'jug', 0.18);
+    placeHold(x - 0.2, a - 1.05, 'edge', 0.18); placeHold(x + 0.2, a - 1.0, 'edge', 0.18);
+    const cxx = x + (r() - 0.5) * 0.7;
+    placeHold(cxx, b + 0.12, 'bar', 0.2);
+    // after the catch your feet hang in the blank band: jugs to pull up on hand over hand until they reach the bar
+    const sd = r() < 0.5 ? -1 : 1;
+    placeHold(cxx + sd * 0.4, b + 0.35, 'jug', 0.2);
+    placeHold(cxx - sd * 0.3, b + 0.7, 'jug', 0.2);
+    placeHold(cxx + sd * 0.3, b + 1.05, 'jug', 0.2);
+    placeHold(cxx - sd * 0.25, b + 1.4, 'jug', 0.2);
+  }
+}
+
+/**
+ * Level 4 (solo): at each tower crossing, a place to push off at the inner edge of the tower you arrive on (a jug for
+ * each hand, a rail a metre lower for the feet, a rest bar below that) and, across the chasm, a bar to catch with footholds below it and jugs
+ * up to the route. Seeded on its own; placed before the spine, which fits around them.
+ */
+function buildTowerHolds(c: RouteConfig) {
+  if (!TOWERS.length) return;
+  const r = mulberry32(c.seed * 17 + 9100);
+  for (const t of TOWERS) {
+    const f = t.from, g = -t.from, y = t.y;
+    placeHold(t.x + f * 1.2, y + 0.18, 'jug', 0.18); placeHold(t.x + f * 1.55, y + 0.04, 'jug', 0.18);
+    placeHold(t.x + f * 1.45, y - 0.85, 'rail', 0.18); // stand here and shake out before you jump
+    placeHold(t.x + f * (TOWER.side + 0.1), y - 1.65, 'bar', 0.2); // a rest on the way up the narrow tower
+    const by = y + 0.7 + r() * 0.2;
+    placeHold(t.x + g * 1.32, by, 'bar', 0.2);
+    placeHold(t.x + g * 1.25, y - 0.5, 'edge', 0.18); placeHold(t.x + g * 1.6, y - 0.42, 'edge', 0.18);
+    placeHold(t.x + g * 1.7, by + 0.35, 'jug', 0.2); placeHold(t.x + g * 1.35, by + 0.7, 'jug', 0.2); placeHold(t.x + g * 1.65, by + 1.05, 'jug', 0.2);
+  }
+}
+/** Level 4 (solo): the route's line moves onto the tower it arrives on below a crossing and the other one above it. */
+function towerLine(y: number, x: number) {
+  for (const t of TOWERS) {
+    const y0 = t.y - TOWER.below, y1 = t.y + TOWER.above, a = t.x + t.from * TOWER.side, b = t.x - t.from * TOWER.side;
+    if (y > y0 - 1.8 && y <= y0) return lerp(x, a, smooth(y0 - 1.8, y0 - 0.2, y));
+    if (y > y0 && y <= t.y) return a;
+    if (y > t.y && y <= y1) return b;
+    if (y > y1 && y < y1 + 1.8) return lerp(b, x, smooth(y1, y1 + 1.8, y));
+  }
+  return x;
+}
 
 /** Steps A, B, D for one lane centred at cx (spread scales how far the line drifts). Returns the lane's start x. */
 function buildSpine(r: () => number, c: RouteConfig, cx: number, spread: number) {
@@ -150,6 +217,7 @@ function buildSpine(r: () => number, c: RouteConfig, cx: number, spread: number)
     // and threads the gap in the middle of each ledge
     const drift = Math.sin(y * 0.55 + ph1) * 0.9 + Math.sin(y * 1.3 + ph2) * 0.35;
     let x = cx + clamp(step % 3 === 2 ? drift * 0.3 : drift * 0.65, -2.1, 2.1) * spread;
+    if (TOWERS.length) x = towerLine(y, x);
     const nearL = LEDGES.find(L => Math.abs(y - L) < 1.3);
     const inGap = nearL != null && Math.abs(y - nearL) < 0.7;
     if (nearL != null) x = lerp(x, cx, inGap ? 1 : 0.6);
@@ -158,7 +226,7 @@ function buildSpine(r: () => number, c: RouteConfig, cx: number, spread: number)
     if (hand) { if (!started) { start = clamp(x, cx - 2.4, cx + 2.4); started = true; } spine.push(hand); }
     const fy = y - (0.9 + r() * 0.4);
     if (rest) {
-      nextRest = y + c.restSpacing;
+      nextRest = y + c.restSpacing * (LEVEL.n > 1 && zoneOf(y + 1) === 'steep' ? 0.55 : 1); // rests come sooner on steep ground
       const rail = fy > 0.35 ? placeHold(x, fy, 'rail', 0.2) : null;
       if (rail) spine.push(rail);
       skipped = 0;
@@ -177,12 +245,14 @@ export function generateRoute(c: RouteConfig = ROUTE) {
   const r = mulberry32(c.seed);
   spine.length = 0;
   buildFlatHolds();
+  buildTowerHolds(c);
 
   // A + B + D: the spine, its categories, and rest clusters (one per lane on a wide room wall)
   laneStarts.length = 0;
   if (LANES === 1) laneStarts.push(buildSpine(r, c, 0, 1));
   else for (let i = 0; i < LANES; i++) laneStarts.push(buildSpine(mulberry32(c.seed * 31 + i * 977), c, laneX(i), 0.42));
   routeStart.x = laneStarts[0];
+  buildJumpHolds(c);
 
   // C: distractors. Cracks hide good edges, the rest is a Poisson-disc fill that gets denser (and meaner) higher up.
   for (const cr of CRACKS) for (let cy = cr.y0 + 0.2; cy < cr.y1; cy += 0.5 + r() * 0.35) {

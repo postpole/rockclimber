@@ -8,6 +8,7 @@ import { game } from './state';
 import { select } from './rules';
 import { toast, showWin } from '../ui/hud';
 import { startConfetti } from '../fx/confetti';
+import { unlockNext, showNextLevel } from './levels';
 
 const top = { t: 0, start: V(), end: V(), shown: false };
 const _tg = V(), _o = V();
@@ -19,6 +20,7 @@ export function topOut() {
   const x = clamp(body.P.x, -1.5 - WIDE, 1.5 + WIDE); // (the wide room wall: stay in your lane)
   top.end.set(x, SUMMIT + 0.1 + 0.88, lipFrontZ(x) - 0.9);
   toast('TOP OUT!', 'good');
+  unlockNext(); // the next level opens
 }
 
 export function updateTopout(dt: number, t: number) {
@@ -40,6 +42,7 @@ export function updateTopout(dt: number, t: number) {
   if (top.t > 2.2 && !top.shown) {
     top.shown = true; game.celebrateT = 0;
     showWin(game.time, game.moves, game.falls);
+    showNextLevel();
     startConfetti(document.getElementById('win')!);
   }
   if (game.celebrateT >= 0) game.celebrateT += dt;

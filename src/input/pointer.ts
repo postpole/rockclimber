@@ -2,7 +2,7 @@
  * Touch input and keyboard shortcuts (arrow-key aiming and the limb steering itself live in keyboard.ts).
  * On a computer the game is played with the keyboard only: the mouse just works the HTML buttons and menus, and the
  * canvas ignores it (no picking, dragging, clicking, right-click or scroll zoom).
- * Mobile: tap a circle to select a limb, then drag from anywhere in the play area.
+ * Mobile: tap a circle to select a limb, then drag from anywhere in the play area. Full screen uses four touch areas.
  * On other touch-enabled screens, start a limb drag on the limb itself. Tap a hold to place a selected limb,
  * drag with no limb selected to look around, and pinch to zoom.
  */
@@ -24,17 +24,21 @@ import { stopConfetti } from '../fx/confetti';
 import { cam, recenterCamera } from './camera';
 import { steerLimbTo, placeLifted, isLifted, typing } from './keyboard';
 import { pickMobileRing } from '../ui/markers';
+import { focusLimbAt, isFocusMode } from '../ui/fullscreen';
 import { sharedClimberPose } from '../net/room';
 import { watchSlot } from '../ui/roompanel';
 import { markIntroSeen, restoreProgress, seenIntro, seenMobileIntro } from '../game/save';
 import { $, toast } from '../ui/hud';
 import type { LimbId, Placement, RockHit } from '../types';
+import { throwSt, toggleThrow, stopThrow, aimAt } from '../game/throw';
+import { jumpSt, toggleJump, stopJump, aimJump } from '../game/jump';
 
 let hover: { x: number; y: number } | null = null;
 type TouchGesture = {
   pointerId: number;
   mobile: boolean;
   ring: LimbId | null;
+  zone: LimbId | null;
   limb: LimbId | null;
   x: number;
   y: number;
@@ -49,11 +53,13 @@ type TouchGesture = {
 let down: TouchGesture | null = null;
 let pinch: { d: number; zoom: number } | null = null;
 const pointers = new Map<number, { x: number; y: number }>();
+let lastHandTap: { id: LimbId; x: number; y: number; t: number } | null = null;
 
 const END_JOINT: Record<LimbId, PoseKey> = { lh: 'lHa', rh: 'rHa', lf: 'lFt', rf: 'rFt' };
-const canSteerTouch = () => game.state === 'climb' && !game.clipMode;
+const canSteerTouch = () => game.state === 'climb' && !game.clipMode && !throwSt.on && !jumpSt.on;
 
 function cancelDrag() {
+  lastHandTap = null;
   if (down?.dragging && kbAim.src === 'pointer' && kbAim.limb === down.limb) {
     kbAim.active = false;
     preview.live = false;
@@ -147,11 +153,30 @@ export function placeAt(id: LimbId, x: number, y: number) {
   toast(ev.why!, 'bad');
 }
 
-function handleTap(x: number, y: number, mobile: boolean, ring: LimbId | null) {
+function handleTap(x: number, y: number, gesture: TouchGesture) {
   if (game.state !== 'climb') return;
+  // throwing / jumping: a tap on the rock aims
+  if (throwSt.on || jumpSt.on) { const hit = rockHit(x, y); if (hit) (throwSt.on ? aimAt : aimJump)(hit.point.x, hit.point.y); return; }
   if (game.clipMode) { clipAt(x, y); return; }
+  if (gesture.zone) {
+    const id = gesture.zone;
+    const previous = lastHandTap;
+    const now = performance.now();
+    lastHandTap = null;
+    if (limbs[id].anim) return;
+    if (limbs[id].hand && now - gesture.t <= 300) {
+      if (previous?.id === id && now - previous.t <= 360 && Math.hypot(x - previous.x, y - previous.y) <= 44) {
+        letGo(id);
+        return;
+      }
+      lastHandTap = { id, x, y, t: now };
+    }
+    select(id);
+    return;
+  }
   const sel = game.selected;
-  if (mobile) {
+  if (gesture.mobile) {
+    const { ring } = gesture;
     if (ring) { select(ring === sel ? null : ring); return; }
     if (!sel) return;
   } else {
@@ -202,12 +227,15 @@ export function setupInput() {
     }
     if (pointers.size > 1) return;
     const mobile = mobileControls.matches;
+    const fullscreen = mobile && isFocusMode();
     const { clientX: x, clientY: y, pointerId } = e;
-    const ring = mobile && canSteerTouch() ? pickMobileRing(x, y) : null;
-    const limb = canSteerTouch()
-      ? (mobile ? game.selected ?? ring : pickLimb(x, y)?.id ?? null)
+    const climbing = canSteerTouch();
+    const zone = fullscreen && climbing ? focusLimbAt(x, y) : null;
+    const ring = mobile && !fullscreen && climbing ? pickMobileRing(x, y) : null;
+    const limb = climbing
+      ? zone ?? (mobile ? game.selected ?? ring : pickLimb(x, y)?.id ?? null)
       : null;
-    down = { pointerId, mobile, ring, x, y, lx: x, ly: y, offsetX: 0, offsetY: 0,
+    down = { pointerId, mobile, ring, zone, x, y, lx: x, ly: y, offsetX: 0, offsetY: 0,
       t: performance.now(), limb, moved: false, dragging: false };
     if (mobile && limb) {
       const shared = sharedClimberPose();
@@ -228,8 +256,11 @@ export function setupInput() {
     }
     if (!down || down.pointerId !== e.pointerId) return;
     const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
-    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) down.moved = true;
-    if (down.limb && down.moved && !down.dragging && canSteerTouch()) {
+    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) {
+      down.moved = true;
+      lastHandTap = null;
+    }
+    if (down.limb && down.moved && !down.dragging && canSteerTouch() && !limbs[down.limb].anim) {
       if (game.selected !== down.limb) select(down.limb);
       down.dragging = game.selected === down.limb;
       if (!down.dragging) down.limb = null;
@@ -238,7 +269,7 @@ export function setupInput() {
       hover = { x: e.clientX + down.offsetX, y: e.clientY + down.offsetY };
       kbAim.src = 'pointer';
     }
-    if (!down.limb && down.moved && game.state !== 'title') { // look around
+    if (!down.limb && !down.zone && down.moved && game.state !== 'title') { // look around
       cam.yaw = clamp(cam.yaw - dx * 0.005, -1.1, 1.1);
       cam.look = clamp(cam.look + dy * 0.012, -6, 9);
     }
@@ -254,7 +285,7 @@ export function setupInput() {
       const hit = rockHit(e.clientX + down.offsetX, e.clientY + down.offsetY);
       if (hit) steerLimbTo(down.limb, hit.point.x, hit.point.y);
       placeLifted(down.limb);
-    } else if (!down.moved && performance.now() - down.t < 600) handleTap(e.clientX, e.clientY, down.mobile, down.ring);
+    } else if (!down.moved && performance.now() - down.t < 600) handleTap(e.clientX, e.clientY, down);
     down = null;
     hover = null;
   };
@@ -270,24 +301,21 @@ export function setupInput() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
   // HUD buttons
+  $('hud').addEventListener('pointerdown', () => { lastHandTap = null; });
   for (const b of document.querySelectorAll<HTMLButtonElement>('#limbPad button')) b.addEventListener('click', () => {
     const id = b.dataset.l as LimbId;
     if (game.state !== 'climb' || limbs[id].anim) return;
     select(game.selected === id ? null : id);
   });
   $('btnChalk').addEventListener('click', chalkUp);
-  // phones: full screen hides the panels (all but the grip bars); the button in the corner brings them back
-  $('btnFocus').addEventListener('click', () => {
-    document.body.classList.add('focus');
-    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-    try { if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.(); } catch { /* not supported (iPhone): panels still hide */ }
-  });
-  $('btnUnfocus').addEventListener('click', () => {
-    document.body.classList.remove('focus');
-    try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch { /* not in full screen */ }
-  });
   $('btnLetGo').addEventListener('click', () => { if (game.selected) letGo(game.selected); });
-  $('btnClip').addEventListener('click', () => toggleClipMode());
+  $('btnClip').addEventListener('click', () => {
+    toggleClipMode();
+    if (game.clipMode) {
+      stopThrow();
+      stopJump();
+    }
+  });
   $('btnCam').addEventListener('click', recenterCamera);
   $('btnHelp').addEventListener('click', () => { $('title').classList.remove('hidden'); $('btnStart').textContent = game.state === 'title' ? 'Start climbing' : 'Resume'; });
   // (collaborative: the partner has to agree first, see requestRestart() in net/room.ts)
@@ -309,8 +337,10 @@ export function setupInput() {
   addEventListener('keydown', e => {
     if (typing(e)) return;
     const limbKey = LIMB_KEYS[e.key.toLowerCase()];
-    if (limbKey) { const id = limbKey; if (game.state === 'climb' && !limbs[id].anim) { if (game.clipMode) toggleClipMode(false); select(game.selected === id ? null : id); } }
-    else if (e.key === 'Escape') { if (game.clipMode) toggleClipMode(false); else select(null); }
+    if (limbKey) { const id = limbKey; if (game.state === 'climb' && !limbs[id].anim) { if (game.clipMode) toggleClipMode(false); stopThrow(); stopJump(); select(game.selected === id ? null : id); } }
+    else if (e.key === 'Escape') { if (throwSt.on) stopThrow(); else if (jumpSt.on) stopJump(); else if (game.clipMode) toggleClipMode(false); else select(null); }
+    else if ((e.key === 't' || e.key === 'T') && !e.repeat) { stopJump(); toggleThrow(); }
+    else if ((e.key === 'j' || e.key === 'J') && !e.repeat) { stopThrow(); toggleJump(); }
     else if (e.key === 'c' || e.key === 'C') chalkUp();
     else if ((e.key === 'x' || e.key === 'X') && game.selected) letGo(game.selected);
     else if ((e.key === 'b' || e.key === 'B') && !e.repeat) toggleClipMode();
